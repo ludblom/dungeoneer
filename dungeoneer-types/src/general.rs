@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 pub struct ItemBase {
     pub index: String,
     pub name: String,
-    pub cost: Cost,
+    #[serde(default)]
+    pub cost: Option<Cost>,
     #[serde(default)]
     pub weight: Option<f32>,
     #[serde(default)]

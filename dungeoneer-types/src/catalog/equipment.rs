@@ -4,8 +4,10 @@ use serde::Deserialize;
 
 use crate::general::ItemBase;
 use crate::item::{Item, ItemKind};
+use crate::magic_items::MagicItemStats;
 
 const EQUIPMENT_JSON: &str = include_str!("../../data/5e-SRD-Equipment.json");
+const MAGIC_ITEMS_JSON: &str = include_str!("../../data/5e-SRD-Magic-Items.json");
 
 pub struct EquipmentCatalog {
     items: HashMap<String, Item>,
@@ -13,14 +15,17 @@ pub struct EquipmentCatalog {
 
 impl EquipmentCatalog {
     pub fn load() -> Result<EquipmentCatalog, serde_json::Error> {
-        EquipmentCatalog::from_json(EQUIPMENT_JSON)
+        EquipmentCatalog::from_json(EQUIPMENT_JSON, MAGIC_ITEMS_JSON)
     }
 
-    pub fn from_json(json: &str) -> Result<EquipmentCatalog, serde_json::Error> {
-        let values: Vec<serde_json::Value> = serde_json::from_str(json)?;
-
+    pub fn from_json(
+        equipment_json: &str,
+        magic_items_json: &str,
+    ) -> Result<EquipmentCatalog, serde_json::Error> {
         let mut items = HashMap::new();
-        for value in values {
+
+        let equipment: Vec<serde_json::Value> = serde_json::from_str(equipment_json)?;
+        for value in equipment {
             let base = ItemBase::deserialize(&value)?;
             let kind = match value["equipment_category"]["index"].as_str() {
                 Some("armor") => ItemKind::Armor(serde_json::from_value(value)?),
@@ -28,6 +33,23 @@ impl EquipmentCatalog {
                 _ => ItemKind::Other,
             };
             items.insert(base.index.clone(), Item { base, kind });
+        }
+
+        let magic_items: Vec<serde_json::Value> = serde_json::from_str(magic_items_json)?;
+        for value in magic_items {
+            let base = ItemBase::deserialize(&value)?;
+            let mut stats: MagicItemStats = serde_json::from_value(value)?;
+            stats.requires_attunement = base
+                .desc
+                .first()
+                .is_some_and(|line| line.contains("requires attunement"));
+            items.insert(
+                base.index.clone(),
+                Item {
+                    base,
+                    kind: ItemKind::Magic(stats),
+                },
+            );
         }
 
         Ok(EquipmentCatalog { items })
@@ -55,6 +77,7 @@ impl EquipmentCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::magic_items::RarityLevel;
     use crate::weapons::WeaponCategory;
 
     const TEST_JSON_EQUIPMENT: &str = r#"[
@@ -130,13 +153,47 @@ mod tests {
         }
     ]"#;
 
+    const TEST_JSON_MAGIC_ITEMS: &str = r#"[
+        {
+            "index": "potion-of-healing", "name": "Potion of Healing",
+            "equipment_category": { "index": "potion", "name": "Potion" },
+            "rarity": { "name": "Varies" },
+            "variant": false,
+            "variants": [
+                { "index": "potion-of-healing-greater", "name": "Potion of Greater Healing" }
+            ],
+            "desc": ["Potion, rarity varies", "You regain hit points when you drink this potion."]
+        },
+        {
+            "index": "potion-of-healing-greater", "name": "Potion of Greater Healing",
+            "equipment_category": { "index": "potion", "name": "Potion" },
+            "rarity": { "name": "Uncommon" },
+            "variant": true, "variants": [],
+            "desc": ["Potion, uncommon", "You regain 4d4 + 4 hit points when you drink this potion."]
+        },
+        {
+            "index": "ring-of-protection", "name": "Ring of Protection",
+            "equipment_category": { "index": "ring", "name": "Ring" },
+            "rarity": { "name": "Rare" },
+            "variant": false, "variants": [],
+            "desc": ["Ring, rare (requires attunement)", "You gain a +1 bonus to AC and saving throws."]
+        },
+        {
+            "index": "flame-tongue", "name": "Flame Tongue",
+            "equipment_category": { "index": "weapon", "name": "Weapon" },
+            "rarity": { "name": "Rare" },
+            "variant": false, "variants": [],
+            "desc": ["Weapon (any sword), rare (requires attunement)", "Flames burst from the blade."]
+        }
+    ]"#;
+
     fn test_catalog() -> EquipmentCatalog {
-        EquipmentCatalog::from_json(TEST_JSON_EQUIPMENT).unwrap()
+        EquipmentCatalog::from_json(TEST_JSON_EQUIPMENT, TEST_JSON_MAGIC_ITEMS).unwrap()
     }
 
     #[test]
     fn loads_every_item() {
-        assert_eq!(test_catalog().all().count(), 7);
+        assert_eq!(test_catalog().all().count(), 11);
     }
 
     #[test]
@@ -211,7 +268,17 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["Chain Mail", "Ink pen", "Longsword", "Net", "Ring Mail"]
+            [
+                "Chain Mail",
+                "Flame Tongue",
+                "Ink pen",
+                "Longsword",
+                "Net",
+                "Potion of Greater Healing",
+                "Potion of Healing",
+                "Ring Mail",
+                "Ring of Protection"
+            ]
         );
     }
 
@@ -221,11 +288,55 @@ mod tests {
     }
 
     #[test]
+    fn magic_items_get_magic_kind() {
+        let catalog = test_catalog();
+        let ring = catalog.item("ring-of-protection").unwrap();
+        let stats = ring.magic().unwrap();
+        assert_eq!(stats.rarity.name, RarityLevel::Rare);
+        assert!(stats.requires_attunement);
+        assert!(ring.base.cost.is_none());
+        assert!(ring.is_equippable());
+
+        // A magic weapon is Magic, not Weapon: it has no damage stats of its own.
+        let flame_tongue = catalog.item("flame-tongue").unwrap();
+        assert!(flame_tongue.magic().is_some());
+        assert!(flame_tongue.weapon().is_none());
+    }
+
+    #[test]
+    fn potions_are_not_equippable() {
+        let potion = test_catalog()
+            .item("potion-of-healing-greater")
+            .unwrap()
+            .clone();
+        assert!(!potion.is_equippable());
+        assert!(!potion.magic().unwrap().requires_attunement);
+    }
+
+    #[test]
+    fn magic_item_variants() {
+        let catalog = test_catalog();
+        let parent = catalog.item("potion-of-healing").unwrap().magic().unwrap();
+        assert_eq!(parent.rarity.name, RarityLevel::Varies);
+        assert!(!parent.variant);
+        assert_eq!(parent.variants[0].index, "potion-of-healing-greater");
+
+        let child = catalog
+            .item("potion-of-healing-greater")
+            .unwrap()
+            .magic()
+            .unwrap();
+        assert!(child.variant);
+        assert_eq!(child.rarity.name, RarityLevel::Uncommon);
+    }
+
+    #[test]
     fn real_data_loads() {
         let catalog = EquipmentCatalog::load().expect("SRD data should parse");
         assert!(catalog.all().count() > 0);
         assert!(catalog.all().any(|i| i.armor().is_some()));
         assert!(catalog.all().any(|i| i.weapon().is_some()));
+        assert!(catalog.all().any(|i| i.magic().is_some()));
         for item in catalog.all() {
             assert_eq!(
                 catalog.item(&item.base.index).unwrap().base.name,

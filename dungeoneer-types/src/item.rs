@@ -1,23 +1,20 @@
 use crate::armor::ArmorStats;
 use crate::general::ItemBase;
+use crate::magic_items::MagicItemStats;
 use crate::weapons::WeaponStats;
 
-/// Anything a character can carry.
 #[derive(Debug, Clone)]
 pub struct Item {
     pub base: ItemBase,
     pub kind: ItemKind,
 }
 
-/// The rule data an item has, if any.
-// WeaponStats is much bigger than the other variants. That would matter for
-// millions of values, but the catalog only holds a few hundred items.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum ItemKind {
     Armor(ArmorStats),
     Weapon(WeaponStats),
-    /// Gear, tools, mounts, ... : can be carried and read, but has no rules yet.
+    Magic(MagicItemStats),
     Other,
 }
 
@@ -36,7 +33,22 @@ impl Item {
         }
     }
 
+    pub fn magic(&self) -> Option<&MagicItemStats> {
+        match &self.kind {
+            ItemKind::Magic(m) => Some(m),
+            _ => None,
+        }
+    }
+
     pub fn is_equippable(&self) -> bool {
-        !matches!(self.kind, ItemKind::Other)
+        match &self.kind {
+            ItemKind::Armor(_) | ItemKind::Weapon(_) => true,
+            // Potions, scrolls and ammunition are used up, not worn.
+            ItemKind::Magic(m) => !matches!(
+                m.equipment_category.index.as_str(),
+                "potion" | "scroll" | "ammunition"
+            ),
+            ItemKind::Other => false,
+        }
     }
 }
