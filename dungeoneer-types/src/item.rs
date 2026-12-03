@@ -39,16 +39,4 @@ impl Item {
             _ => None,
         }
     }
-
-    pub fn is_equippable(&self) -> bool {
-        match &self.kind {
-            ItemKind::Armor(_) | ItemKind::Weapon(_) => true,
-            // Potions, scrolls and ammunition are used up, not worn.
-            ItemKind::Magic(m) => !matches!(
-                m.equipment_category.index.as_str(),
-                "potion" | "scroll" | "ammunition"
-            ),
-            ItemKind::Other => false,
-        }
-    }
 }
