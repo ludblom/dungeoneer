@@ -17,38 +17,31 @@ pub fn new_character(
 ) -> Character {
     let ability_score = set_racial_abilities(&race_selection, ability_score);
     let race: Race = {
-        let proficiency = proficiency;
         match race_selection {
-            RaceSelection::HillDwarf => {
-                let race = Race {
-                    race_selection,
-                    ability_score_increase: HashMap::from([
-                        (AbilityScoreOptions::Constitution.to_string(), 2),
-                        (AbilityScoreOptions::Wisdom.to_string(), 1),
-                    ]),
-                    resilience: vec![Resilience::Poison],
-                    proficiency: vec![proficiency],
-                    unique: vec![Unique::DwarvenToughness],
-                };
-                race
-            }
-            RaceSelection::MountainDwarf => {
-                let race = Race {
-                    race_selection,
-                    ability_score_increase: HashMap::from([
-                        (AbilityScoreOptions::Constitution.to_string(), 2),
-                        (AbilityScoreOptions::Strength.to_string(), 2),
-                    ]),
-                    resilience: vec![Resilience::Poison],
-                    proficiency: vec![
-                        proficiency,
-                        Proficiency::LightArmor,
-                        Proficiency::MediumArmor,
-                    ],
-                    unique: Vec::new(),
-                };
-                race
-            }
+            RaceSelection::HillDwarf => Race {
+                race_selection,
+                ability_score_increase: HashMap::from([
+                    (AbilityScoreOptions::Constitution.to_string(), 2),
+                    (AbilityScoreOptions::Wisdom.to_string(), 1),
+                ]),
+                resilience: vec![Resilience::Poison],
+                proficiency: vec![proficiency],
+                unique: vec![Unique::DwarvenToughness],
+            },
+            RaceSelection::MountainDwarf => Race {
+                race_selection,
+                ability_score_increase: HashMap::from([
+                    (AbilityScoreOptions::Constitution.to_string(), 2),
+                    (AbilityScoreOptions::Strength.to_string(), 2),
+                ]),
+                resilience: vec![Resilience::Poison],
+                proficiency: vec![
+                    proficiency,
+                    Proficiency::LightArmor,
+                    Proficiency::MediumArmor,
+                ],
+                unique: Vec::new(),
+            },
             _ => todo!("Not implemented."),
         }
     };

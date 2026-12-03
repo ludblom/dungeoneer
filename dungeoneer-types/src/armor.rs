@@ -53,7 +53,7 @@ pub enum ArmorList {
 
 impl Armor {
     pub fn get_armor(armor: ArmorList) -> Armor {
-        let armor = match armor {
+        match armor {
             // Light Armor
             ArmorList::Padded => Armor {
                 name: "Padded".to_string(),
@@ -268,8 +268,7 @@ impl Armor {
                 weight: Some(65.0),
                 equiped: false,
             },
-        };
-        armor
+        }
     }
 
     pub fn create_armor(
