@@ -13,6 +13,12 @@ pub struct ItemBase {
     pub desc: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ApiRef {
+    pub index: String,
+    pub name: String,
+}
+
 /// Currency
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
