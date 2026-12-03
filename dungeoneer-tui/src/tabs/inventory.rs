@@ -1,0 +1,564 @@
+use dungeoneer_api::catalog::ItemCatalog;
+use dungeoneer_api::inventory::{
+    add_item, is_equippable, remove_item, set_equipped, total_weight, InventoryError,
+};
+use dungeoneer_types::armor::{ArmorCategory, ArmorStats};
+use dungeoneer_types::general::{CoinUnit, Cost};
+use dungeoneer_types::inventory::{Inventory, InventoryEntry};
+use dungeoneer_types::item::{Item, ItemKind};
+use dungeoneer_types::magic_items::{MagicItemStats, RarityLevel};
+use dungeoneer_types::weapons::{WeaponCategory, WeaponRange, WeaponStats};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
+
+const HELP: &str = "j/k move · e equip · +/- qty · d remove · a add item · h/l tabs · q quit";
+const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Esc close";
+
+pub struct InventoryTab {
+    table_state: TableState,
+    popup: Option<AddItemPopup>,
+    message: Option<String>,
+}
+
+struct AddItemPopup {
+    query: String,
+    results: Vec<String>,
+    table_state: TableState,
+}
+
+impl InventoryTab {
+    pub fn new(inventory: &Inventory) -> InventoryTab {
+        let selected = if inventory.entries.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+        InventoryTab {
+            table_state: TableState::default().with_selected(selected),
+            popup: None,
+            message: None,
+        }
+    }
+
+    pub fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        items: &ItemCatalog,
+        inventory: &mut Inventory,
+    ) -> bool {
+        self.message = None;
+
+        if let Some(mut popup) = self.popup.take() {
+            let keep_open = self.handle_popup_key(&mut popup, key, items, inventory);
+            if keep_open {
+                self.popup = Some(popup);
+            }
+            return true;
+        }
+
+        use KeyCode::*;
+        match key.code {
+            Char('j') | Down => self.move_selection(inventory, 1),
+            Char('k') | Up => self.move_selection(inventory, -1),
+            Char('e') | Char(' ') => self.toggle_equipped(items, inventory),
+            Char('+') | Char('=') => self.change_quantity(items, inventory, 1),
+            Char('-') => self.change_quantity(items, inventory, -1),
+            Char('d') => self.remove_selected(items, inventory),
+            Char('a') => {
+                let mut popup = AddItemPopup {
+                    query: String::new(),
+                    results: Vec::new(),
+                    table_state: TableState::default(),
+                };
+                popup.update_results(items);
+                self.popup = Some(popup);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn handle_popup_key(
+        &mut self,
+        popup: &mut AddItemPopup,
+        key: KeyEvent,
+        items: &ItemCatalog,
+        inventory: &mut Inventory,
+    ) -> bool {
+        match key.code {
+            KeyCode::Esc => return false,
+            KeyCode::Enter => {
+                if let Some(index) = popup.selected() {
+                    match add_item(inventory, items, index, 1) {
+                        Ok(()) => {
+                            let row = inventory.entries.iter().position(|e| e.item == index);
+                            self.table_state.select(row);
+                            self.message = Some(format!("Added {}", item_name(items, index)));
+                        }
+                        Err(e) => self.message = Some(error_message(items, &e)),
+                    }
+                }
+                return false;
+            }
+            KeyCode::Down => popup.move_selection(1),
+            KeyCode::Up => popup.move_selection(-1),
+            KeyCode::Backspace => {
+                popup.query.pop();
+                popup.update_results(items);
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                popup.query.push(c);
+                popup.update_results(items);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn selected_entry<'a>(&self, inventory: &'a Inventory) -> Option<&'a InventoryEntry> {
+        self.table_state
+            .selected()
+            .and_then(|row| inventory.entries.get(row))
+    }
+
+    fn move_selection(&mut self, inventory: &Inventory, step: isize) {
+        let len = inventory.entries.len();
+        if len == 0 {
+            self.table_state.select(None);
+            return;
+        }
+        let current = self.table_state.selected().unwrap_or(0) as isize;
+        let next = (current + step).clamp(0, len as isize - 1);
+        self.table_state.select(Some(next as usize));
+    }
+
+    fn clamp_selection(&mut self, inventory: &Inventory) {
+        let len = inventory.entries.len();
+        match self.table_state.selected() {
+            _ if len == 0 => self.table_state.select(None),
+            Some(row) if row >= len => self.table_state.select(Some(len - 1)),
+            None => self.table_state.select(Some(0)),
+            _ => {}
+        }
+    }
+
+    fn toggle_equipped(&mut self, items: &ItemCatalog, inventory: &mut Inventory) {
+        let Some(entry) = self.selected_entry(inventory) else {
+            return;
+        };
+        let (index, equipped) = (entry.item.clone(), entry.equipped);
+        if let Err(e) = set_equipped(inventory, items, &index, !equipped) {
+            self.message = Some(error_message(items, &e));
+        }
+    }
+
+    fn change_quantity(&mut self, items: &ItemCatalog, inventory: &mut Inventory, change: i32) {
+        let Some(entry) = self.selected_entry(inventory) else {
+            return;
+        };
+        let index = entry.item.clone();
+        let result = if change > 0 {
+            add_item(inventory, items, &index, 1)
+        } else {
+            remove_item(inventory, &index, 1)
+        };
+        if let Err(e) = result {
+            self.message = Some(error_message(items, &e));
+        }
+        self.clamp_selection(inventory);
+    }
+
+    fn remove_selected(&mut self, items: &ItemCatalog, inventory: &mut Inventory) {
+        let Some(entry) = self.selected_entry(inventory) else {
+            return;
+        };
+        let (index, quantity) = (entry.item.clone(), entry.quantity);
+        match remove_item(inventory, &index, quantity) {
+            Ok(()) => self.message = Some(format!("Removed {}", item_name(items, &index))),
+            Err(e) => self.message = Some(error_message(items, &e)),
+        }
+        self.clamp_selection(inventory);
+    }
+
+    pub fn render(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        items: &ItemCatalog,
+        inventory: &Inventory,
+    ) {
+        use Constraint::*;
+        let [panels_area, carried_area, help_area] =
+            Layout::vertical([Min(0), Length(1), Length(1)]).areas(area);
+        let [table_area, details_area] =
+            Layout::horizontal([Percentage(60), Percentage(40)]).areas(panels_area);
+
+        self.render_table(table_area, buf, items, inventory);
+
+        let carried = format!(
+            " Carried: {}",
+            format_weight(total_weight(inventory, items))
+        );
+        Line::from(carried).bold().render(carried_area, buf);
+
+        match &self.message {
+            Some(message) => Line::from(format!(" {message}"))
+                .fg(tailwind::AMBER.c400)
+                .render(help_area, buf),
+            None => Line::from(format!(" {HELP}")).dim().render(help_area, buf),
+        }
+
+        let selected = self
+            .selected_entry(inventory)
+            .map(|entry| entry.item.as_str());
+        render_details(details_area, buf, items, selected);
+
+        if let Some(popup) = &mut self.popup {
+            popup.render(area, buf, items);
+        }
+    }
+
+    fn render_table(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        items: &ItemCatalog,
+        inventory: &Inventory,
+    ) {
+        use Constraint::*;
+        let header = Row::new(["EQ", "NAME", "QTY", "WEIGHT", "COST"].map(Cell::from))
+            .bold()
+            .fg(tailwind::SLATE.c400);
+
+        let rows = inventory.entries.iter().map(|entry| {
+            let item = items.get(&entry.item);
+            let equipped = match item {
+                _ if entry.equipped => "[x]",
+                Some(item) if is_equippable(item) => "[ ]",
+                _ => "",
+            };
+            Row::new([
+                Cell::from(equipped),
+                Cell::from(item_name(items, &entry.item)),
+                Cell::from(Line::from(entry.quantity.to_string()).alignment(Alignment::Right)),
+                Cell::from(
+                    Line::from(
+                        item.and_then(|i| i.base.weight)
+                            .map(format_weight)
+                            .unwrap_or_else(|| "–".to_string()),
+                    )
+                    .alignment(Alignment::Right),
+                ),
+                Cell::from(
+                    Line::from(
+                        item.and_then(|i| i.base.cost)
+                            .map(format_cost)
+                            .unwrap_or_else(|| "–".to_string()),
+                    )
+                    .alignment(Alignment::Right),
+                ),
+            ])
+        });
+
+        let table = Table::new(rows, [Length(3), Fill(1), Length(4), Length(7), Length(8)])
+            .header(header)
+            .block(tab_block(" Inventory "))
+            .row_highlight_style(Style::new().reversed())
+            .highlight_symbol("> ");
+
+        StatefulWidget::render(table, area, buf, &mut self.table_state);
+    }
+}
+
+impl AddItemPopup {
+    fn update_results(&mut self, items: &ItemCatalog) {
+        self.results = items
+            .search(&self.query)
+            .into_iter()
+            .map(|item| item.base.index.clone())
+            .collect();
+        let selected = if self.results.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+        self.table_state = TableState::default().with_selected(selected);
+    }
+
+    fn selected(&self) -> Option<&str> {
+        self.table_state
+            .selected()
+            .and_then(|row| self.results.get(row))
+            .map(String::as_str)
+    }
+
+    fn move_selection(&mut self, step: isize) {
+        if self.results.is_empty() {
+            return;
+        }
+        let current = self.table_state.selected().unwrap_or(0) as isize;
+        let next = (current + step).clamp(0, self.results.len() as isize - 1);
+        self.table_state.select(Some(next as usize));
+    }
+
+    fn render(&mut self, area: Rect, buf: &mut Buffer, items: &ItemCatalog) {
+        use Constraint::*;
+        let area = centered(area, 60, 70);
+        Clear.render(area, buf);
+
+        let block = tab_block(" Add item ");
+        let inner = block.inner(area);
+        block.render(area, buf);
+
+        let [search_area, list_area, help_area] =
+            Layout::vertical([Length(2), Min(0), Length(1)]).areas(inner);
+
+        Line::from(vec![
+            "Search: ".bold(),
+            Span::from(self.query.as_str()),
+            "_".slow_blink(),
+        ])
+        .render(search_area, buf);
+
+        let rows = self.results.iter().filter_map(|index| {
+            let item = items.get(index)?;
+            Some(Row::new([
+                Cell::from(item.base.name.as_str()),
+                Cell::from(kind_label(item)).dim(),
+            ]))
+        });
+        let table = Table::new(rows, [Fill(1), Length(8)])
+            .row_highlight_style(Style::new().reversed())
+            .highlight_symbol("> ");
+        StatefulWidget::render(table, list_area, buf, &mut self.table_state);
+
+        Line::from(POPUP_HELP).dim().render(help_area, buf);
+    }
+}
+
+fn render_details(area: Rect, buf: &mut Buffer, items: &ItemCatalog, selected: Option<&str>) {
+    let Some(index) = selected else {
+        Paragraph::new("No item selected")
+            .block(tab_block(" Details "))
+            .render(area, buf);
+        return;
+    };
+    let Some(item) = items.get(index) else {
+        Paragraph::new(format!("'{index}' is not in the item catalog."))
+            .block(tab_block(" Unknown item "))
+            .render(area, buf);
+        return;
+    };
+
+    let mut lines: Vec<Line<'_>> = Vec::new();
+    let mut desc: &[String] = &item.base.desc;
+
+    match &item.kind {
+        ItemKind::Armor(armor) => armor_lines(&mut lines, armor),
+        ItemKind::Weapon(weapon) => weapon_lines(&mut lines, weapon),
+        ItemKind::Magic(magic) => {
+            // The first line of a magic item's description is its summary,
+            // e.g. "Ring, rare (requires attunement)".
+            if let Some((summary, rest)) = item.base.desc.split_first() {
+                lines.push(Line::from(summary.as_str()).italic());
+                desc = rest;
+            }
+            magic_lines(&mut lines, magic);
+        }
+        ItemKind::Other => {}
+    }
+
+    let weight = item
+        .base
+        .weight
+        .map(format_weight)
+        .unwrap_or_else(|| "–".to_string());
+    let cost = item
+        .base
+        .cost
+        .map(format_cost)
+        .unwrap_or_else(|| "–".to_string());
+    lines.push(Line::from(vec![
+        "Weight: ".bold(),
+        Span::from(weight),
+        "   Cost: ".bold(),
+        Span::from(cost),
+    ]));
+
+    for paragraph in desc {
+        lines.push(Line::default());
+        lines.push(Line::from(paragraph.as_str()));
+    }
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .block(tab_block(&format!(" {} ", item.base.name)))
+        .render(area, buf);
+}
+
+fn armor_lines(lines: &mut Vec<Line<'_>>, armor: &ArmorStats) {
+    let category = match armor.armor_category {
+        ArmorCategory::Light => "Light armor",
+        ArmorCategory::Medium => "Medium armor",
+        ArmorCategory::Heavy => "Heavy armor",
+        ArmorCategory::Shield => "Shield",
+    };
+    lines.push(Line::from(category).italic());
+
+    let ac = &armor.armor_class;
+    let ac_text = if armor.armor_category == ArmorCategory::Shield {
+        format!("+{}", ac.base)
+    } else {
+        match (ac.dex_bonus, ac.max_bonus) {
+            (false, _) => ac.base.to_string(),
+            (true, None) => format!("{} + Dex modifier", ac.base),
+            (true, Some(max)) => format!("{} + Dex modifier (max {max})", ac.base),
+        }
+    };
+    lines.push(stat_line("Armor Class", ac_text));
+    if armor.str_minimum > 0 {
+        lines.push(stat_line("Strength", armor.str_minimum.to_string()));
+    }
+    if armor.stealth_disadvantage {
+        lines.push(stat_line("Stealth", "Disadvantage".to_string()));
+    }
+}
+
+fn weapon_lines<'a>(lines: &mut Vec<Line<'a>>, weapon: &'a WeaponStats) {
+    let category = match weapon.weapon_category {
+        WeaponCategory::Simple => "Simple",
+        WeaponCategory::Martial => "Martial",
+    };
+    let range = match weapon.weapon_range {
+        WeaponRange::Melee => "melee",
+        WeaponRange::Ranged => "ranged",
+    };
+    lines.push(Line::from(format!("{category} {range} weapon")).italic());
+
+    if let Some(damage) = &weapon.damage {
+        lines.push(stat_line(
+            "Damage",
+            format!(
+                "{} {}",
+                damage.damage_dice,
+                damage.damage_type.name.to_lowercase()
+            ),
+        ));
+    }
+    if let Some(damage) = &weapon.two_handed_damage {
+        lines.push(stat_line("Two-handed", damage.damage_dice.clone()));
+    }
+    if weapon.weapon_range == WeaponRange::Ranged {
+        lines.push(stat_line(
+            "Range",
+            format_range(weapon.range.normal, weapon.range.long),
+        ));
+    }
+    if let Some(throw) = &weapon.throw_range {
+        lines.push(stat_line("Thrown", format_range(throw.normal, throw.long)));
+    }
+    if !weapon.properties.is_empty() {
+        let names: Vec<&str> = weapon.properties.iter().map(|p| p.name.as_str()).collect();
+        lines.push(stat_line("Properties", names.join(", ")));
+    }
+    for special in &weapon.special {
+        lines.push(Line::from(special.as_str()));
+    }
+}
+
+fn magic_lines(lines: &mut Vec<Line<'_>>, magic: &MagicItemStats) {
+    let rarity = match magic.rarity.name {
+        RarityLevel::Common => "Common",
+        RarityLevel::Uncommon => "Uncommon",
+        RarityLevel::Rare => "Rare",
+        RarityLevel::VeryRare => "Very rare",
+        RarityLevel::Legendary => "Legendary",
+        RarityLevel::Artifact => "Artifact",
+        RarityLevel::Varies => "Varies",
+    };
+    lines.push(stat_line("Rarity", rarity.to_string()));
+    if magic.requires_attunement {
+        lines.push(stat_line("Attunement", "Required".to_string()));
+    }
+}
+
+fn stat_line(label: &str, value: String) -> Line<'static> {
+    Line::from(vec![format!("{label}: ").bold(), Span::from(value)])
+}
+
+fn tab_block(title: &str) -> Block<'static> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_set(symbols::border::PLAIN)
+        .padding(Padding::horizontal(1))
+        .border_style(tailwind::NEUTRAL.c700)
+        .title(title.to_string())
+}
+
+fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    use Constraint::*;
+    let [_, middle, _] = Layout::vertical([
+        Percentage((100 - height) / 2),
+        Percentage(height),
+        Percentage((100 - height) / 2),
+    ])
+    .areas(area);
+    let [_, center, _] = Layout::horizontal([
+        Percentage((100 - width) / 2),
+        Percentage(width),
+        Percentage((100 - width) / 2),
+    ])
+    .areas(middle);
+    center
+}
+
+fn item_name(items: &ItemCatalog, index: &str) -> String {
+    items
+        .get(index)
+        .map(|item| item.base.name.clone())
+        .unwrap_or_else(|| format!("Unknown item: {index}"))
+}
+
+fn error_message(items: &ItemCatalog, error: &InventoryError) -> String {
+    match error {
+        InventoryError::NotEquippable(index) => {
+            format!("{} can't be equipped", item_name(items, index))
+        }
+        other => other.to_string(),
+    }
+}
+
+fn kind_label(item: &Item) -> &'static str {
+    match item.kind {
+        ItemKind::Armor(_) => "Armor",
+        ItemKind::Weapon(_) => "Weapon",
+        ItemKind::Magic(_) => "Magic",
+        ItemKind::Other => "Gear",
+    }
+}
+
+fn format_weight(pounds: f32) -> String {
+    if pounds.fract() == 0.0 {
+        format!("{pounds:.0} lb")
+    } else {
+        format!("{pounds} lb")
+    }
+}
+
+fn format_cost(cost: Cost) -> String {
+    let unit = match cost.unit {
+        CoinUnit::Cp => "cp",
+        CoinUnit::Sp => "sp",
+        CoinUnit::Ep => "ep",
+        CoinUnit::Gp => "gp",
+        CoinUnit::Pp => "pp",
+    };
+    format!("{} {unit}", cost.quantity)
+}
+
+fn format_range(normal: u32, long: Option<u32>) -> String {
+    match long {
+        Some(long) => format!("{normal}/{long} ft"),
+        None => format!("{normal} ft"),
+    }
+}

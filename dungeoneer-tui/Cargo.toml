@@ -11,10 +11,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-crossterm = "0.28.1"
-ratatui = "0.28.0"
-color-eyre = "0.6.3"
-strum = "0.26.3"
+ratatui = "0.30"
+color-eyre = "0.6.5"
+strum = { version = "0.28", features = ["derive"] }
 
 dungeoneer-api = { path = "../dungeoneer-api" }
 dungeoneer-types = { path = "../dungeoneer-types" }

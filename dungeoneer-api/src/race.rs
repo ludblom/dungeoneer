@@ -13,8 +13,6 @@ pub enum RaceError {
     DuplicateChoice(Ability),
 }
 
-/// All ability bonuses a race selection gives: race + subrace + chosen bonuses.
-/// Also checks that the selection is valid.
 pub fn racial_ability_bonuses(
     selection: &RaceSelection,
     races: &RaceCatalog,
@@ -127,7 +125,6 @@ mod tests {
         assert_eq!(bonuses.str, 1);
         assert_eq!(bonuses.dex, 1);
 
-        // Must choose exactly two.
         assert_eq!(
             racial_ability_bonuses(&selection("half-elf", None, &[Ability::Str]), &catalog),
             Err(RaceError::WrongNumberOfChoices {
@@ -135,7 +132,6 @@ mod tests {
                 got: 1
             })
         );
-        // CHA is not one of the options (it already gets +2).
         assert_eq!(
             racial_ability_bonuses(
                 &selection("half-elf", None, &[Ability::Str, Ability::Cha]),

@@ -60,7 +60,7 @@ pub fn roll_d12() -> i64 {
 }
 
 pub fn roll_d20() -> i64 {
-    rand::random_range(1..=10)
+    rand::random_range(1..=20)
 }
 
 pub fn roll_d100() -> i64 {
