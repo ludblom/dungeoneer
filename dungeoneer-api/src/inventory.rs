@@ -1,6 +1,6 @@
 use std::fmt;
 
-use dungeoneer_types::armor::ArmorCategory;
+use dungeoneer_types::armor::{ArmorCategory, ArmorStats};
 use dungeoneer_types::inventory::{Inventory, InventoryEntry};
 use dungeoneer_types::item::{Item, ItemKind};
 
@@ -127,6 +127,25 @@ pub fn total_weight(inventory: &Inventory, items: &ItemCatalog) -> f32 {
         .sum()
 }
 
+pub fn equipped_armor<'a>(
+    inventory: &Inventory,
+    items: &'a ItemCatalog,
+) -> (Option<&'a ArmorStats>, Option<&'a ArmorStats>) {
+    let mut body = None;
+    let mut shield = None;
+    for entry in inventory.entries.iter().filter(|e| e.equipped) {
+        let Some(item) = items.get(&entry.item) else {
+            continue;
+        };
+        match armor_slot(item) {
+            Some(ArmorSlot::Body) => body = item.armor(),
+            Some(ArmorSlot::Shield) => shield = item.armor(),
+            None => {}
+        }
+    }
+    (body, shield)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ArmorSlot {
     Body,
@@ -247,5 +266,20 @@ mod tests {
         add_item(&mut inv, &items, "torch", 3).unwrap(); // 1 lb each
         add_item(&mut inv, &items, "potion-of-healing-common", 2).unwrap(); // no weight
         assert_eq!(total_weight(&inv, &items), 58.0);
+    }
+
+    #[test]
+    fn equipped_armor_only_counts_equipped() {
+        let items = catalog();
+        let mut inv = Inventory::default();
+        add_item(&mut inv, &items, "chain-mail", 1).unwrap();
+        add_item(&mut inv, &items, "shield", 1).unwrap();
+        assert!(equipped_armor(&inv, &items).0.is_none());
+
+        set_equipped(&mut inv, &items, "chain-mail", true).unwrap();
+        set_equipped(&mut inv, &items, "shield", true).unwrap();
+        let (body, shield) = equipped_armor(&inv, &items);
+        assert_eq!(body.unwrap().armor_class.base, 16);
+        assert_eq!(shield.unwrap().armor_class.base, 2);
     }
 }

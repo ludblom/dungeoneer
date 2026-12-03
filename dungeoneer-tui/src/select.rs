@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 
 use color_eyre::Result;
 use dungeoneer_api::catalog::RaceCatalog;
+use dungeoneer_api::race::race_name;
 use dungeoneer_api::save::CharacterFile;
 use dungeoneer_types::character::Character;
-use dungeoneer_types::race::RaceSelection;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::DefaultTerminal;
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
@@ -130,21 +130,6 @@ impl CharacterSelect {
 
         StatefulWidget::render(table, list_area, buf, &mut self.table_state);
     }
-}
-
-/// "Hill Dwarf" if there is a subrace, otherwise "Dwarf". Unknown
-/// (e.g. homebrew) indexes are shown as they are.
-fn race_name(selection: &RaceSelection, races: &RaceCatalog) -> String {
-    if let Some(index) = &selection.subrace {
-        return races
-            .subrace(index)
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| index.clone());
-    }
-    races
-        .race(&selection.race)
-        .map(|r| r.name.clone())
-        .unwrap_or_else(|| selection.race.clone())
 }
 
 fn file_name(path: &Path) -> String {

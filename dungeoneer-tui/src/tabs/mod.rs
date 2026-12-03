@@ -1,4 +1,5 @@
 pub mod inventory;
+pub mod overview;
 
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 use strum::{Display, EnumIter, FromRepr};
@@ -59,12 +60,6 @@ impl SelectedTab {
 
     // TODO: Add Widgets here in seperate files to clean it all up a little bit
     // https://docs.rs/ratatui/latest/ratatui/widgets/trait.Widget.html
-    fn render_tab_overview(&self, area: Rect, buf: &mut Buffer) {
-        Paragraph::new("Overview")
-            .block(self.block())
-            .render(area, buf)
-    }
-
     fn render_tab_attack(&self, area: Rect, buf: &mut Buffer) {
         Paragraph::new("Attack")
             .block(self.block())
@@ -81,10 +76,9 @@ impl SelectedTab {
 impl Widget for SelectedTab {
     fn render(self, area: Rect, buf: &mut Buffer) {
         match self {
-            SelectedTab::Overview => self.render_tab_overview(area, buf),
             SelectedTab::Attack => self.render_tab_attack(area, buf),
-            // Has its own state, so the App renders it with `InventoryTab`.
-            SelectedTab::Inventory => {}
+            // These need the character, so the App renders them.
+            SelectedTab::Overview | SelectedTab::Inventory => {}
             SelectedTab::Description => self.render_tab_description(area, buf),
         }
     }

@@ -14,6 +14,7 @@ use ratatui::DefaultTerminal;
 use strum::IntoEnumIterator;
 
 use crate::tabs::inventory::InventoryTab;
+use crate::tabs::overview;
 use crate::tabs::SelectedTab;
 
 /// How often unsaved changes are written to the save file.
@@ -173,6 +174,9 @@ impl App {
         self.render_title(title_area, buf);
         self.render_tabs(tabs_area, buf);
         match self.selected_tab {
+            SelectedTab::Overview => {
+                overview::render(inner_area, buf, &self.catalog, &self.character)
+            }
             SelectedTab::Inventory => self.inventory_tab.render(
                 inner_area,
                 buf,

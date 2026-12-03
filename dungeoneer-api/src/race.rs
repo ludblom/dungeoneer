@@ -1,5 +1,6 @@
 use dungeoneer_types::ability::{Ability, AbilityBonus, AbilityScores};
-use dungeoneer_types::race::RaceSelection;
+use dungeoneer_types::defense::Defense;
+use dungeoneer_types::race::{RaceSelection, Trait};
 
 use crate::catalog::RaceCatalog;
 
@@ -69,6 +70,70 @@ pub fn racial_ability_bonuses(
     }
 
     Ok(bonuses)
+}
+
+pub fn race_name(selection: &RaceSelection, races: &RaceCatalog) -> String {
+    if let Some(index) = &selection.subrace {
+        return races
+            .subrace(index)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| index.clone());
+    }
+    races
+        .race(&selection.race)
+        .map(|r| r.name.clone())
+        .unwrap_or_else(|| selection.race.clone())
+}
+
+pub fn racial_traits<'a>(selection: &RaceSelection, races: &'a RaceCatalog) -> Vec<&'a Trait> {
+    let race_traits = races
+        .race(&selection.race)
+        .map(|r| r.traits.as_slice())
+        .unwrap_or_default();
+    let subrace_traits = selection
+        .subrace
+        .as_ref()
+        .and_then(|index| races.subrace(index))
+        .map(|s| s.racial_traits.as_slice())
+        .unwrap_or_default();
+
+    race_traits
+        .iter()
+        .chain(subrace_traits)
+        .filter_map(|r| races.race_trait(&r.index))
+        .collect()
+}
+
+pub fn darkvision(selection: &RaceSelection, races: &RaceCatalog) -> Option<u32> {
+    racial_traits(selection, races)
+        .iter()
+        .any(|t| t.index == "darkvision")
+        .then_some(60)
+}
+
+pub fn racial_defenses(selection: &RaceSelection, races: &RaceCatalog) -> Vec<Defense> {
+    // TODO: Dragonborn "damage-resistance" depends on the draconic ancestry, which
+    // RaceSelection doesn't store yet.
+    let mut defenses = Vec::new();
+    for t in racial_traits(selection, races) {
+        match t.index.as_str() {
+            "dwarven-resilience" => {
+                defenses.push(Defense::Resistance("poison".to_string()));
+                defenses.push(Defense::SaveAdvantage("poison".to_string()));
+            }
+            "fey-ancestry" => {
+                defenses.push(Defense::SaveAdvantage("being charmed".to_string()));
+                defenses.push(Defense::Immunity("magical sleep".to_string()));
+            }
+            "brave" => defenses.push(Defense::SaveAdvantage("being frightened".to_string())),
+            "gnome-cunning" => defenses.push(Defense::SaveAdvantage(
+                "magic (INT, WIS and CHA saves)".to_string(),
+            )),
+            "hellish-resistance" => defenses.push(Defense::Resistance("fire".to_string())),
+            _ => {}
+        }
+    }
+    defenses
 }
 
 fn add_bonuses(scores: &mut AbilityScores, bonuses: &[AbilityBonus]) {
@@ -189,5 +254,56 @@ mod tests {
         assert_eq!(total.con, 15);
         assert_eq!(total.wis, 11);
         assert_eq!(ability_modifier(&total, Ability::Con), 2);
+    }
+
+    #[test]
+    fn race_names() {
+        let races = catalog();
+        assert_eq!(
+            race_name(&selection("dwarf", Some("hill-dwarf"), &[]), &races),
+            "Hill Dwarf"
+        );
+        assert_eq!(race_name(&selection("human", None, &[]), &races), "Human");
+        assert_eq!(
+            race_name(&selection("wookiee", None, &[]), &races),
+            "wookiee"
+        );
+    }
+
+    #[test]
+    fn traits_include_subrace() {
+        let races = catalog();
+        let traits = racial_traits(&selection("dwarf", Some("hill-dwarf"), &[]), &races);
+        let indexes: Vec<_> = traits.iter().map(|t| t.index.as_str()).collect();
+        assert!(indexes.contains(&"darkvision"));
+        assert!(indexes.contains(&"dwarven-toughness"));
+        assert!(racial_traits(&selection("wookiee", None, &[]), &races).is_empty());
+    }
+
+    #[test]
+    fn darkvision_range() {
+        let races = catalog();
+        assert_eq!(darkvision(&selection("dwarf", None, &[]), &races), Some(60));
+        assert_eq!(darkvision(&selection("human", None, &[]), &races), None);
+    }
+
+    #[test]
+    fn dwarf_and_elf_defenses() {
+        let races = catalog();
+        assert_eq!(
+            racial_defenses(&selection("dwarf", Some("hill-dwarf"), &[]), &races),
+            [
+                Defense::Resistance("poison".to_string()),
+                Defense::SaveAdvantage("poison".to_string()),
+            ]
+        );
+        assert_eq!(
+            racial_defenses(&selection("elf", Some("high-elf"), &[]), &races),
+            [
+                Defense::SaveAdvantage("being charmed".to_string()),
+                Defense::Immunity("magical sleep".to_string()),
+            ]
+        );
+        assert!(racial_defenses(&selection("human", None, &[]), &races).is_empty());
     }
 }
