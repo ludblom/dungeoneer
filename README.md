@@ -7,25 +7,29 @@ and other features implemented.
 
 ## Structure
 
-The project is setup with one binary and two libraries:
+The project consists of one binary and two libraries:
 
 - `dungeoneer-tui`
 
-  The binary and contain all the logic that the user see. Optimally, no other
-  logic should be contained here, but strictly TUI logic and calls to the API.
+  The binary, and contain all the logic that the user sees. Optimally, no other
+  logic should be contained here, but strictly the TUI and calls to the API.
 
 - `dungeoneer-api`
 
-  Is the API for the TUI. This package is not dependent on `dungeoneer-tui`, but
-  is dependent on `dungeoneer-types`. It should contain the various logic that
-  is needed and also loading the various json files that describe items,
-  persons, classes and so on.
+  This is the API for the TUI. The package is not dependent on `dungeoneer-tui`,
+  but is dependent on `dungeoneer-types`. It should contain the various logic
+  that is needed and also loading the various JSON files that describe items,
+  characters, classes and so on.
 
 - `dungeoneer-types`
 
-  Only contains the various data structures that is needed, nothing more. Should
-  not be dependent on either of the other packages and not contain any logic at
-  all.
+  Only contains the various data structures that are needed, nothing more.
+  Should not be dependent on either of the other packages and not contain any
+  logic at all.
+
+It is important that these relationships are kept, because I want it to be a
+trivial process to write any GUI instance and be able to re-use the api and
+types. It also increase readability and understanding of the software stack.
 
 ## Usage of AI for this repo
 
@@ -41,3 +45,20 @@ spagetti code.
 For the API and types I am using AI more conservatively and responsibly, doing
 my best to manually make sure to keep a logical structure that is easy to make
 changes to and expand.
+
+## License and data
+
+The source code is licensed under the GNU General Public License v3.0, see
+[LICENSE](LICENSE).
+
+The game rules data in `dungeoneer-api/data/` comes from the
+[5e-srd-api](https://github.com/5e-bits/5e-srd-api) project by 5e-bits
+(`packages/5e-database/src/2014/en`) and is based on the 2014 rules.
+
+This work includes material taken from the System Reference Document 5.1
+("SRD 5.1") by Wizards of the Coast LLC and available at
+<https://dnd.wizards.com/resources/systems-reference-document>. The SRD 5.1 is
+licensed under the Creative Commons Attribution 4.0 International License
+available at <https://creativecommons.org/licenses/by/4.0/legalcode>.
+
+Dungeoneer is not affiliated with or endorsed by Wizards of the Coast.

@@ -99,7 +99,7 @@ impl Wallet {
     }
 }
 
-/// Dices and Dice rolls
+/// Dices
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Dices {
@@ -132,7 +132,7 @@ impl Dices {
         }
     }
 
-    pub fn only_sizes(dices: i64) -> Dices {
+    pub fn only_sixes(dices: i64) -> Dices {
         Dices {
             d_four: None,
             d_six: Some(dices),
