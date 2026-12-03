@@ -1,5 +1,6 @@
 pub mod ability;
 pub mod armor;
+pub mod character;
 pub mod choice;
 pub mod general;
 pub mod inventory;
