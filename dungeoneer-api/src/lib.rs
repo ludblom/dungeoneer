@@ -1,2 +1,2 @@
-pub mod character;
+pub mod armor;
 pub mod dices;
