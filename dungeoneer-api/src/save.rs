@@ -75,6 +75,27 @@ pub fn characters_dir() -> Option<PathBuf> {
     dirs::document_dir().map(|d| d.join("Dungeoneer").join("Characters"))
 }
 
+pub type CharacterFile = (PathBuf, Result<Character, SaveError>);
+
+pub fn list_characters(dir: &Path) -> Result<Vec<CharacterFile>, SaveError> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            let character = load(&path);
+            (path, character)
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +160,35 @@ mod tests {
         save(&path, &character).unwrap();
         assert_eq!(load(&path).unwrap(), character);
         fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn list_characters_sorted_and_keeps_broken_files() {
+        let dir = std::env::temp_dir().join("dungeoneer-list-test");
+        fs::create_dir_all(&dir).unwrap();
+        let mut gimli = hill_dwarf();
+        gimli.name = "Gimli".to_string();
+        save(&dir.join("thorin.json"), &hill_dwarf()).unwrap();
+        save(&dir.join("gimli.json"), &gimli).unwrap();
+        fs::write(dir.join("broken.json"), "{ not json").unwrap();
+        fs::write(dir.join("notes.txt"), "not a save").unwrap();
+
+        let list = list_characters(&dir).unwrap();
+        let names: Vec<_> = list
+            .iter()
+            .map(|(path, _)| path.file_name().unwrap().to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["broken.json", "gimli.json", "thorin.json"]);
+        assert!(matches!(list[0].1, Err(SaveError::Json(_))));
+        assert_eq!(list[1].1.as_ref().unwrap().name, "Gimli");
+        assert_eq!(list[2].1.as_ref().unwrap().name, "Thorin");
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn list_characters_missing_folder_is_an_error() {
+        let dir = std::env::temp_dir().join("dungeoneer-does-not-exist");
+        assert!(matches!(list_characters(&dir), Err(SaveError::Io(_))));
     }
 }

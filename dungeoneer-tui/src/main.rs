@@ -1,56 +1,37 @@
 mod app;
+mod select;
 mod tabs;
 
 use color_eyre::eyre::{eyre, WrapErr};
 use color_eyre::{config::HookBuilder, Result};
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::save;
-use dungeoneer_types::character::Character;
 use ratatui::crossterm::{
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
     ExecutableCommand,
 };
 use ratatui::prelude::*;
 use ratatui::DefaultTerminal;
-use std::fs;
 use std::io::stdout;
-use std::path::PathBuf;
 
 use crate::app::App;
+use crate::select::CharacterSelect;
 
 fn main() -> Result<()> {
     init_error_hooks()?;
     let catalog = Catalog::load()?;
-    let (path, character) = load_character()?;
-    let mut terminal = init_terminal()?;
-    App::new(catalog, character, path).run(&mut terminal)?;
-    restore_terminal()?;
-    Ok(())
-}
 
-/// Loads the first character save (alphabetically) in the characters folder.
-/// Temporary: this will be replaced by a character select screen.
-fn load_character() -> Result<(PathBuf, Character)> {
     let dir = save::characters_dir().ok_or_else(|| eyre!("could not find a documents folder"))?;
-    let entries = fs::read_dir(&dir)
+    let characters = save::list_characters(&dir)
         .wrap_err_with(|| format!("could not open the characters folder {}", dir.display()))?;
 
-    let mut saves = Vec::new();
-    for entry in entries {
-        let path = entry?.path();
-        if path.extension().is_some_and(|ext| ext == "json") {
-            saves.push(path);
-        }
+    let mut terminal = init_terminal()?;
+    let picked = CharacterSelect::new(dir, characters).run(&mut terminal, &catalog.races)?;
+    if let Some((path, character)) = picked {
+        App::new(catalog, character, path).run(&mut terminal)?;
     }
-    saves.sort();
-
-    let path = saves
-        .into_iter()
-        .next()
-        .ok_or_else(|| eyre!("no character save files (*.json) in {}", dir.display()))?;
-    let character =
-        save::load(&path).wrap_err_with(|| format!("could not load {}", path.display()))?;
-    Ok((path, character))
+    restore_terminal()?;
+    Ok(())
 }
 
 fn init_error_hooks() -> color_eyre::Result<()> {
