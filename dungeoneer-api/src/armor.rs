@@ -1,7 +1,7 @@
-use dungeoneer_types::armor::Armor;
+use dungeoneer_types::armor::ArmorStats;
 
 // TODO: Need to be fixed for special features, ex Draconic Resiliance
-pub fn armor_class(body: Option<&Armor>, shield: Option<&Armor>, dex_mod: i64) -> i64 {
+pub fn armor_class(body: Option<&ArmorStats>, shield: Option<&ArmorStats>, dex_mod: i64) -> i64 {
     let body_ac = match body {
         None => 10 + dex_mod,
         Some(a) => {

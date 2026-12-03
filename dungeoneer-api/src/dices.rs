@@ -1,5 +1,4 @@
 use dungeoneer_types::general::{AbilityRoll, Dices};
-use rand::Rng;
 
 pub fn roll_dices(dices: Dices) -> i64 {
     let d_four = match dices.d_four {
@@ -41,31 +40,31 @@ pub fn roll_dices(dices: Dices) -> i64 {
 }
 
 pub fn roll_d4() -> i64 {
-    rand::thread_rng().gen_range(1..5)
+    rand::random_range(1..=4)
 }
 
 pub fn roll_d6() -> i64 {
-    rand::thread_rng().gen_range(1..7)
+    rand::random_range(1..=6)
 }
 
 pub fn roll_d8() -> i64 {
-    rand::thread_rng().gen_range(1..9)
+    rand::random_range(1..=8)
 }
 
 pub fn roll_d10() -> i64 {
-    rand::thread_rng().gen_range(1..11)
+    rand::random_range(1..=10)
 }
 
 pub fn roll_d12() -> i64 {
-    rand::thread_rng().gen_range(1..13)
+    rand::random_range(1..=12)
 }
 
 pub fn roll_d20() -> i64 {
-    rand::thread_rng().gen_range(1..21)
+    rand::random_range(1..=10)
 }
 
 pub fn roll_d100() -> i64 {
-    rand::thread_rng().gen_range(1..101)
+    rand::random_range(1..=100)
 }
 
 pub fn ability_roll() -> AbilityRoll {

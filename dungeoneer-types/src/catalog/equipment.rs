@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 
-use crate::armor::Armor;
-use crate::weapons::Weapon;
+use serde::Deserialize;
+
+use crate::general::ItemBase;
+use crate::item::{Item, ItemKind};
 
 const EQUIPMENT_JSON: &str = include_str!("../../data/5e-SRD-Equipment.json");
 
 pub struct EquipmentCatalog {
-    armor: HashMap<String, Armor>,
-    weapons: HashMap<String, Weapon>,
+    items: HashMap<String, Item>,
 }
 
 impl EquipmentCatalog {
@@ -16,58 +17,35 @@ impl EquipmentCatalog {
     }
 
     pub fn from_json(json: &str) -> Result<EquipmentCatalog, serde_json::Error> {
-        let items: Vec<serde_json::Value> = serde_json::from_str(json)?;
+        let values: Vec<serde_json::Value> = serde_json::from_str(json)?;
 
-        let mut armor = HashMap::new();
-        let mut weapons = HashMap::new();
-        for item in items {
-            match item["equipment_category"]["index"].as_str() {
-                Some("armor") => {
-                    let a: Armor = serde_json::from_value(item)?;
-                    armor.insert(a.base.index.clone(), a);
-                }
-                Some("weapon") => {
-                    let w: Weapon = serde_json::from_value(item)?;
-                    weapons.insert(w.base.index.clone(), w);
-                }
-                _ => {}
-            }
+        let mut items = HashMap::new();
+        for value in values {
+            let base = ItemBase::deserialize(&value)?;
+            let kind = match value["equipment_category"]["index"].as_str() {
+                Some("armor") => ItemKind::Armor(serde_json::from_value(value)?),
+                Some("weapon") => ItemKind::Weapon(serde_json::from_value(value)?),
+                _ => ItemKind::Other,
+            };
+            items.insert(base.index.clone(), Item { base, kind });
         }
 
-        Ok(EquipmentCatalog { armor, weapons })
+        Ok(EquipmentCatalog { items })
     }
 
-    pub fn armor(&self, index: &str) -> Option<&Armor> {
-        self.armor.get(index)
+    pub fn item(&self, index: &str) -> Option<&Item> {
+        self.items.get(index)
     }
 
-    pub fn all_armor(&self) -> impl Iterator<Item = &Armor> {
-        self.armor.values()
+    pub fn all(&self) -> impl Iterator<Item = &Item> {
+        self.items.values()
     }
 
-    pub fn search_armor(&self, query: &str) -> Vec<&Armor> {
+    pub fn search(&self, query: &str) -> Vec<&Item> {
         let query = query.to_lowercase();
-        let mut found: Vec<&Armor> = self
-            .all_armor()
-            .filter(|a| a.base.name.to_lowercase().contains(&query))
-            .collect();
-        found.sort_by(|a, b| a.base.name.cmp(&b.base.name));
-        found
-    }
-
-    pub fn weapon(&self, index: &str) -> Option<&Weapon> {
-        self.weapons.get(index)
-    }
-
-    pub fn all_weapons(&self) -> impl Iterator<Item = &Weapon> {
-        self.weapons.values()
-    }
-
-    pub fn search_weapons(&self, query: &str) -> Vec<&Weapon> {
-        let query = query.to_lowercase();
-        let mut found: Vec<&Weapon> = self
-            .all_weapons()
-            .filter(|w| w.base.name.to_lowercase().contains(&query))
+        let mut found: Vec<&Item> = self
+            .all()
+            .filter(|i| i.base.name.to_lowercase().contains(&query))
             .collect();
         found.sort_by(|a, b| a.base.name.cmp(&b.base.name));
         found
@@ -156,112 +134,102 @@ mod tests {
         EquipmentCatalog::from_json(TEST_JSON_EQUIPMENT).unwrap()
     }
 
-    // ---------- Armor ----------
+    #[test]
+    fn loads_every_item() {
+        assert_eq!(test_catalog().all().count(), 7);
+    }
 
     #[test]
-    fn loads_only_armor() {
+    fn items_get_the_right_kind() {
         let catalog = test_catalog();
-        assert_eq!(catalog.all_armor().count(), 3);
-        assert!(catalog.armor("dagger").is_none());
+        assert!(matches!(
+            catalog.item("ring-mail").unwrap().kind,
+            ItemKind::Armor(_)
+        ));
+        assert!(matches!(
+            catalog.item("dagger").unwrap().kind,
+            ItemKind::Weapon(_)
+        ));
+        assert!(matches!(
+            catalog.item("ink-pen").unwrap().kind,
+            ItemKind::Other
+        ));
     }
 
     #[test]
-    fn finds_armor_by_index() {
+    fn finds_item_by_index() {
         let catalog = test_catalog();
-        assert_eq!(catalog.armor("ring-mail").unwrap().base.name, "Ring Mail");
-        assert!(catalog.armor("ink-pen").is_none());
-        assert!(catalog.armor("does-not-exist").is_none());
+        assert_eq!(catalog.item("ink-pen").unwrap().base.name, "Ink pen");
+        assert!(catalog.item("does-not-exist").is_none());
     }
 
     #[test]
-    fn search_armor_is_case_insensitive_and_sorted() {
-        let names: Vec<String> = test_catalog()
-            .search_armor("MAIL")
-            .iter()
-            .map(|a| a.base.name.clone())
-            .collect();
-        assert_eq!(names, ["Chain Mail", "Ring Mail"]);
-    }
-
-    #[test]
-    fn search_armor_with_no_match_is_empty() {
-        assert!(test_catalog().search_armor("dragon").is_empty());
-    }
-
-    // ---------- Weapons ----------
-
-    #[test]
-    fn loads_only_weapons() {
+    fn armor_and_weapon_helpers() {
         let catalog = test_catalog();
-        assert_eq!(catalog.all_weapons().count(), 3);
-        assert!(catalog.weapon("ring-mail").is_none());
-        assert!(catalog.weapon("ink-pen").is_none());
+
+        let ring_mail = catalog.item("ring-mail").unwrap();
+        assert_eq!(ring_mail.armor().unwrap().armor_class.base, 14);
+        assert!(ring_mail.weapon().is_none());
+        assert!(ring_mail.is_equippable());
+
+        let ink_pen = catalog.item("ink-pen").unwrap();
+        assert!(ink_pen.armor().is_none());
+        assert!(ink_pen.weapon().is_none());
+        assert!(!ink_pen.is_equippable());
     }
 
     #[test]
-    fn finds_weapon_by_index() {
+    fn weapon_fields() {
         let catalog = test_catalog();
-        let dagger = catalog.weapon("dagger").unwrap();
-        assert_eq!(dagger.base.name, "Dagger");
+
+        let dagger = catalog.item("dagger").unwrap().weapon().unwrap();
         assert_eq!(dagger.weapon_category, WeaponCategory::Simple);
         assert_eq!(dagger.damage.as_ref().unwrap().damage_dice, "1d4");
         assert_eq!(dagger.throw_range.unwrap().long, Some(60));
         assert!(dagger.has_property("finesse"));
         assert!(!dagger.has_property("heavy"));
-        assert!(catalog.weapon("does-not-exist").is_none());
-    }
 
-    #[test]
-    fn optional_weapon_fields() {
-        let catalog = test_catalog();
-
-        let longsword = catalog.weapon("longsword").unwrap();
+        let longsword = catalog.item("longsword").unwrap().weapon().unwrap();
         assert_eq!(
             longsword.two_handed_damage.as_ref().unwrap().damage_dice,
             "1d10"
         );
         assert!(longsword.throw_range.is_none());
 
-        let net = catalog.weapon("net").unwrap();
+        let net = catalog.item("net").unwrap().weapon().unwrap();
         assert!(net.damage.is_none());
         assert!(net.properties.is_empty());
         assert_eq!(net.special.len(), 1);
     }
 
     #[test]
-    fn search_weapons_is_case_insensitive_and_sorted() {
+    fn search_covers_all_kinds() {
         let names: Vec<String> = test_catalog()
-            .search_weapons("N")
+            .search("N")
             .iter()
-            .map(|w| w.base.name.clone())
+            .map(|i| i.base.name.clone())
             .collect();
-        assert_eq!(names, ["Longsword", "Net"]);
+        assert_eq!(
+            names,
+            ["Chain Mail", "Ink pen", "Longsword", "Net", "Ring Mail"]
+        );
     }
 
     #[test]
-    fn search_weapons_with_no_match_is_empty() {
-        assert!(test_catalog().search_weapons("lightsaber").is_empty());
+    fn search_with_no_match_is_empty() {
+        assert!(test_catalog().search("lightsaber").is_empty());
     }
-
-    // ---------- Real data ----------
 
     #[test]
     fn real_data_loads() {
         let catalog = EquipmentCatalog::load().expect("SRD data should parse");
-
-        assert!(catalog.all_armor().count() > 0);
-        for armor in catalog.all_armor() {
+        assert!(catalog.all().count() > 0);
+        assert!(catalog.all().any(|i| i.armor().is_some()));
+        assert!(catalog.all().any(|i| i.weapon().is_some()));
+        for item in catalog.all() {
             assert_eq!(
-                catalog.armor(&armor.base.index).unwrap().base.name,
-                armor.base.name
-            );
-        }
-
-        assert!(catalog.all_weapons().count() > 0);
-        for weapon in catalog.all_weapons() {
-            assert_eq!(
-                catalog.weapon(&weapon.base.index).unwrap().base.name,
-                weapon.base.name
+                catalog.item(&item.base.index).unwrap().base.name,
+                item.base.name
             );
         }
     }

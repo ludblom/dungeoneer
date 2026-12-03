@@ -21,6 +21,6 @@ mod tests {
     #[test]
     fn loads_everything() {
         let catalog = Catalog::load().expect("all SRD data should parse");
-        assert!(catalog.equipment.armor("ring-mail").is_some());
+        assert!(catalog.equipment.item("ring-mail").is_some());
     }
 }

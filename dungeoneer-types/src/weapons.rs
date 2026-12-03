@@ -1,11 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::general::{ApiRef, ItemBase};
+use crate::general::ApiRef;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Weapon {
-    #[serde(flatten)]
-    pub base: ItemBase,
+pub struct WeaponStats {
     pub weapon_category: WeaponCategory,
     pub weapon_range: WeaponRange,
     #[serde(default)]
@@ -35,7 +33,6 @@ pub enum WeaponRange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Damage {
-    /// e.g. "1d4"
     pub damage_dice: String,
     pub damage_type: ApiRef,
 }
@@ -47,7 +44,7 @@ pub struct Range {
     pub long: Option<u32>,
 }
 
-impl Weapon {
+impl WeaponStats {
     pub fn has_property(&self, index: &str) -> bool {
         self.properties.iter().any(|p| p.index == index)
     }

@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::general::ItemBase;
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ArmorCategory {
     Light,
     Medium,
@@ -19,9 +17,7 @@ pub struct ArmorClass {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Armor {
-    #[serde(flatten)]
-    pub base: ItemBase,
+pub struct ArmorStats {
     pub armor_category: ArmorCategory,
     pub armor_class: ArmorClass,
     pub str_minimum: u8,
