@@ -1,26 +1,56 @@
 mod app;
 mod tabs;
 
+use color_eyre::eyre::{eyre, WrapErr};
 use color_eyre::{config::HookBuilder, Result};
 use dungeoneer_api::catalog::Catalog;
+use dungeoneer_api::save;
+use dungeoneer_types::character::Character;
 use ratatui::crossterm::{
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
     ExecutableCommand,
 };
 use ratatui::prelude::*;
 use ratatui::DefaultTerminal;
+use std::fs;
 use std::io::stdout;
+use std::path::PathBuf;
 
-use crate::app::{starter_inventory, App};
+use crate::app::App;
 
 fn main() -> Result<()> {
     init_error_hooks()?;
     let catalog = Catalog::load()?;
-    let inventory = starter_inventory(&catalog.items)?;
+    let (path, character) = load_character()?;
     let mut terminal = init_terminal()?;
-    App::new(catalog, inventory).run(&mut terminal)?;
+    App::new(catalog, character, path).run(&mut terminal)?;
     restore_terminal()?;
     Ok(())
+}
+
+/// Loads the first character save (alphabetically) in the characters folder.
+/// Temporary: this will be replaced by a character select screen.
+fn load_character() -> Result<(PathBuf, Character)> {
+    let dir = save::characters_dir().ok_or_else(|| eyre!("could not find a documents folder"))?;
+    let entries = fs::read_dir(&dir)
+        .wrap_err_with(|| format!("could not open the characters folder {}", dir.display()))?;
+
+    let mut saves = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            saves.push(path);
+        }
+    }
+    saves.sort();
+
+    let path = saves
+        .into_iter()
+        .next()
+        .ok_or_else(|| eyre!("no character save files (*.json) in {}", dir.display()))?;
+    let character =
+        save::load(&path).wrap_err_with(|| format!("could not load {}", path.display()))?;
+    Ok((path, character))
 }
 
 fn init_error_hooks() -> color_eyre::Result<()> {

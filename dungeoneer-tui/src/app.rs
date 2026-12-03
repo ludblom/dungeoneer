@@ -1,9 +1,12 @@
 use std::io;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use color_eyre::eyre::eyre;
 use color_eyre::Result;
-use dungeoneer_api::catalog::{Catalog, ItemCatalog};
-use dungeoneer_api::inventory::{add_item, set_equipped, InventoryError};
-use dungeoneer_types::inventory::Inventory;
+use dungeoneer_api::catalog::Catalog;
+use dungeoneer_api::save;
+use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::prelude::*;
 use ratatui::widgets::Tabs;
@@ -13,12 +16,27 @@ use strum::IntoEnumIterator;
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::SelectedTab;
 
+/// How often unsaved changes are written to the save file.
+const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
+
 pub struct App {
     state: AppState,
     selected_tab: SelectedTab,
     catalog: Catalog,
-    inventory: Inventory,
+    character: Character,
     inventory_tab: InventoryTab,
+    autosave: Autosave,
+}
+
+/// Keeps track of what is on disk, so we only save when something changed.
+struct Autosave {
+    path: PathBuf,
+    /// The character as it was last written to (or read from) the save file.
+    saved: Character,
+    last_check: Instant,
+    error: Option<String>,
+    /// Show "Changes saved." until the next key press.
+    show_saved: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -29,22 +47,66 @@ enum AppState {
 }
 
 impl App {
-    pub fn new(catalog: Catalog, inventory: Inventory) -> App {
+    pub fn new(catalog: Catalog, character: Character, save_path: PathBuf) -> App {
         App {
             state: AppState::Running,
             selected_tab: SelectedTab::default(),
-            inventory_tab: InventoryTab::new(&inventory),
+            inventory_tab: InventoryTab::new(&character.inventory),
             catalog,
-            inventory,
+            autosave: Autosave {
+                path: save_path,
+                saved: character.clone(),
+                last_check: Instant::now(),
+                error: None,
+                show_saved: false,
+            },
+            character,
         }
     }
 
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         while self.state == AppState::Running {
             terminal.draw(|frame| self.render(frame.area(), frame.buffer_mut()))?;
-            self.handle_events()?;
+
+            // Wait for a key, but at most until the next autosave check.
+            let timeout = AUTOSAVE_INTERVAL.saturating_sub(self.autosave.last_check.elapsed());
+            if event::poll(timeout)? {
+                self.handle_events()?;
+            }
+
+            if self.autosave.last_check.elapsed() >= AUTOSAVE_INTERVAL {
+                self.autosave.show_saved = self.save_if_changed();
+                self.autosave.last_check = Instant::now();
+            }
         }
-        Ok(())
+
+        // Don't lose the last few seconds of changes when quitting.
+        self.save_if_changed();
+        match self.autosave.error {
+            Some(e) => Err(eyre!(
+                "could not save {}: {e}",
+                self.autosave.path.display()
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Returns true if something was saved.
+    fn save_if_changed(&mut self) -> bool {
+        if self.character == self.autosave.saved {
+            return false;
+        }
+        match save::save(&self.autosave.path, &self.character) {
+            Ok(()) => {
+                self.autosave.saved = self.character.clone();
+                self.autosave.error = None;
+                true
+            }
+            Err(e) => {
+                self.autosave.error = Some(e.to_string());
+                false
+            }
+        }
     }
 
     fn handle_events(&mut self) -> Result<(), io::Error> {
@@ -57,10 +119,14 @@ impl App {
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
+        self.autosave.show_saved = false;
+
         if self.selected_tab == SelectedTab::Inventory
-            && self
-                .inventory_tab
-                .handle_key(key, &self.catalog.items, &mut self.inventory)
+            && self.inventory_tab.handle_key(
+                key,
+                &self.catalog.items,
+                &mut self.character.inventory,
+            )
         {
             return;
         }
@@ -107,16 +173,39 @@ impl App {
         self.render_title(title_area, buf);
         self.render_tabs(tabs_area, buf);
         match self.selected_tab {
-            SelectedTab::Inventory => {
-                self.inventory_tab
-                    .render(inner_area, buf, &self.catalog.items, &self.inventory)
-            }
+            SelectedTab::Inventory => self.inventory_tab.render(
+                inner_area,
+                buf,
+                &self.catalog.items,
+                &self.character.inventory,
+            ),
             tab => tab.render(inner_area, buf),
         }
+        self.render_saved_notice(inner_area, buf);
+    }
+
+    /// Draws "Changes saved." in the bottom right corner, on top of the tab.
+    fn render_saved_notice(&self, area: Rect, buf: &mut Buffer) {
+        if !self.autosave.show_saved {
+            return;
+        }
+        let text = " Changes saved. ";
+        let width = (text.len() as u16).min(area.width);
+        let notice_area = Rect {
+            x: area.right() - width,
+            y: area.bottom().saturating_sub(1),
+            width,
+            height: area.height.min(1),
+        };
+        Line::from(text).green().render(notice_area, buf);
     }
 
     fn render_title(&self, area: Rect, buf: &mut Buffer) {
-        "Dungeoneer".bold().render(area, buf);
+        if self.autosave.error.is_some() {
+            "Save failed!".bold().red().render(area, buf);
+        } else {
+            "Dungeoneer".bold().render(area, buf);
+        }
     }
 
     fn render_tabs(&self, area: Rect, buf: &mut Buffer) {
@@ -130,25 +219,4 @@ impl App {
             .divider(" ")
             .render(area, buf);
     }
-}
-
-pub fn starter_inventory(items: &ItemCatalog) -> Result<Inventory, InventoryError> {
-    let mut inventory = Inventory::default();
-    for (index, quantity) in [
-        ("chain-mail", 1),
-        ("shield", 1),
-        ("longsword", 1),
-        ("dagger", 2),
-        ("potion-of-healing-common", 3),
-        ("backpack", 1),
-        ("rope-hempen-50-feet", 1),
-        ("torch", 5),
-        ("rations-1-day", 5),
-    ] {
-        add_item(&mut inventory, items, index, quantity)?;
-    }
-    for index in ["chain-mail", "shield", "longsword"] {
-        set_equipped(&mut inventory, items, index, true)?;
-    }
-    Ok(inventory)
 }
