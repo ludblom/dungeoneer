@@ -1,6 +1,6 @@
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::ability::ability_modifier;
-use dungeoneer_api::character::class::{class_name, ClassError};
+use dungeoneer_api::character::class::{class_name, selected_subclass, subclass_name, ClassError};
 use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_api::character::{
@@ -45,11 +45,17 @@ pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Chara
         class_name(&character.class, &catalog.classes),
         character_level(character)
     );
+    if let Some(subclass) = subclass_name(&character.class, &catalog.classes) {
+        title.push_str(&format!("({subclass}) "));
+    }
     if !race_known {
         title.push_str("(unknown race, no racial bonuses) ");
     }
     if let Some(problem) = class_problem {
         title.push_str(&format!("({problem}, no proficiencies) "));
+    }
+    if selected_subclass(&character.class, &catalog.classes).is_err() {
+        title.push_str("(invalid subclass) ");
     }
 
     render_abilities(abilities_area, buf, &title, &scores);

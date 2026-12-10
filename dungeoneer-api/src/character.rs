@@ -179,6 +179,7 @@ mod tests {
         let mut fighter = character("human", None, 15);
         fighter.class = ClassSelection {
             class: "fighter".to_string(),
+            subclass: None,
             level: 1,
             skill_choices: vec![Skill::Athletics, Skill::Perception],
         };

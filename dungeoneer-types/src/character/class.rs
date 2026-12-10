@@ -17,6 +17,15 @@ pub struct Class {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Subclass {
+    pub index: String,
+    pub name: String,
+    pub class: ApiRef,
+    pub subclass_flavor: String,
+    pub desc: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "option_type", rename_all = "lowercase")]
 pub enum ProficiencyOption {
     Reference { item: ApiRef },
@@ -26,6 +35,7 @@ pub enum ProficiencyOption {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ClassSelection {
     pub class: String,
+    pub subclass: Option<String>,
     pub level: u32,
     pub skill_choices: Vec<Skill>,
 }

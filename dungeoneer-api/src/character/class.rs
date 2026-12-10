@@ -1,7 +1,7 @@
 use serde::de::value::{Error, StrDeserializer};
 use serde::Deserialize;
 
-use dungeoneer_types::character::class::{Class, ClassSelection, ProficiencyOption};
+use dungeoneer_types::character::class::{Class, ClassSelection, ProficiencyOption, Subclass};
 use dungeoneer_types::character::skill::Skill;
 
 use crate::catalog::ClassCatalog;
@@ -9,6 +9,8 @@ use crate::catalog::ClassCatalog;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassError {
     UnknownClass(String),
+    UnknownSubclass(String),
+    SubclassNotOfClass { subclass: String, class: String },
     WrongNumberOfChoices { expected: usize, got: usize },
     InvalidChoice(Skill),
     DuplicateChoice(Skill),
@@ -21,6 +23,36 @@ pub fn selected_class<'a>(
     classes
         .class(&selection.class)
         .ok_or_else(|| ClassError::UnknownClass(selection.class.clone()))
+}
+
+pub fn selected_subclass<'a>(
+    selection: &ClassSelection,
+    classes: &'a ClassCatalog,
+) -> Result<Option<&'a Subclass>, ClassError> {
+    let Some(index) = &selection.subclass else {
+        return Ok(None);
+    };
+    let class = selected_class(selection, classes)?;
+    let subclass = classes
+        .subclass(index)
+        .ok_or_else(|| ClassError::UnknownSubclass(index.clone()))?;
+    if subclass.class.index != class.index {
+        return Err(ClassError::SubclassNotOfClass {
+            subclass: index.clone(),
+            class: class.index.clone(),
+        });
+    }
+    Ok(Some(subclass))
+}
+
+pub fn subclass_name(selection: &ClassSelection, classes: &ClassCatalog) -> Option<String> {
+    let index = selection.subclass.as_ref()?;
+    Some(
+        classes
+            .subclass(index)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| index.clone()),
+    )
 }
 
 pub fn class_name(selection: &ClassSelection, classes: &ClassCatalog) -> String {
@@ -94,6 +126,7 @@ mod tests {
     fn rogue(skill_choices: Vec<Skill>) -> ClassSelection {
         ClassSelection {
             class: "rogue".to_string(),
+            subclass: None,
             level: 1,
             skill_choices,
         }
@@ -153,6 +186,37 @@ mod tests {
             Err(ClassError::UnknownClass("blood-hunter".to_string()))
         );
         assert_eq!(class_name(&homebrew, &classes), "blood-hunter");
+    }
+
+    #[test]
+    fn subclass_must_belong_to_the_class() {
+        let classes = ClassCatalog::load().unwrap();
+        let mut rogue = rogue(Vec::new());
+        assert!(selected_subclass(&rogue, &classes).unwrap().is_none());
+        assert_eq!(subclass_name(&rogue, &classes), None);
+
+        rogue.subclass = Some("thief".to_string());
+        assert_eq!(
+            selected_subclass(&rogue, &classes).unwrap().unwrap().index,
+            "thief"
+        );
+        assert_eq!(subclass_name(&rogue, &classes).as_deref(), Some("Thief"));
+
+        rogue.subclass = Some("draconic".to_string());
+        assert_eq!(
+            selected_subclass(&rogue, &classes).unwrap_err(),
+            ClassError::SubclassNotOfClass {
+                subclass: "draconic".to_string(),
+                class: "rogue".to_string()
+            }
+        );
+
+        rogue.subclass = Some("assassin".to_string());
+        assert_eq!(
+            selected_subclass(&rogue, &classes).unwrap_err(),
+            ClassError::UnknownSubclass("assassin".to_string())
+        );
+        assert_eq!(subclass_name(&rogue, &classes).as_deref(), Some("assassin"));
     }
 
     #[test]
