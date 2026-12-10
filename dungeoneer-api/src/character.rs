@@ -4,7 +4,9 @@ pub mod class;
 pub mod hit_points;
 pub mod inventory;
 pub mod race;
+pub mod rest;
 pub mod skill;
+pub mod spellcasting;
 
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::skill::Skill;

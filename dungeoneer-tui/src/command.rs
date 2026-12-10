@@ -6,6 +6,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 use crate::tabs::overview::{change_hit_points, HitPointAction};
+use dungeoneer_api::character::rest::{long_rest, short_rest};
 
 pub struct CommandContext<'a> {
     pub catalog: &'a Catalog,
@@ -43,6 +44,16 @@ const COMMANDS: &[Command] = &[
         names: &["Temp"],
         usage: "Temp 8",
         run: temp,
+    },
+    Command {
+        names: &["LongRest"],
+        usage: "LongRest",
+        run: long_rest_command,
+    },
+    Command {
+        names: &["ShortRest"],
+        usage: "ShortRest",
+        run: short_rest_command,
     },
     Command {
         names: &["Help"],
@@ -307,6 +318,20 @@ fn hit_points(
     Ok(Output::Message(Line::from(message)))
 }
 
+fn long_rest_command(_args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
+    long_rest(context.character);
+    Ok(Output::Message(Line::from(
+        "Long rest: hit points and all spell slots restored",
+    )))
+}
+
+fn short_rest_command(_args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
+    short_rest(context.character);
+    Ok(Output::Message(Line::from(
+        "Short rest: pact magic slots restored",
+    )))
+}
+
 fn help(_args: &str, _context: &mut CommandContext<'_>) -> Result<Output, String> {
     let usages: Vec<String> = COMMANDS
         .iter()
@@ -376,7 +401,16 @@ mod tests {
         type_keys(&mut line, &[KeyCode::Tab]);
         assert_eq!(
             shown(&line),
-            ["Roll", "Damage", "Heal", "Temp", "Help", "Quit"]
+            [
+                "Roll",
+                "Damage",
+                "Heal",
+                "Temp",
+                "LongRest",
+                "ShortRest",
+                "Help",
+                "Quit"
+            ]
         );
         assert_eq!(line.input.as_deref(), Some(""));
     }

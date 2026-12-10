@@ -17,6 +17,7 @@ use crate::command::{CommandAction, CommandContext, CommandLine};
 use crate::tabs::attack::AttackTab;
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
+use crate::tabs::spells::SpellsTab;
 use crate::tabs::SelectedTab;
 
 /// How often unsaved changes are written to the save file.
@@ -29,6 +30,7 @@ pub struct App {
     character: Character,
     overview_tab: OverviewTab,
     attack_tab: AttackTab,
+    spells_tab: SpellsTab,
     inventory_tab: InventoryTab,
     command_line: CommandLine,
     autosave: Autosave,
@@ -59,6 +61,7 @@ impl App {
             selected_tab: SelectedTab::default(),
             overview_tab: OverviewTab::default(),
             attack_tab: AttackTab::default(),
+            spells_tab: SpellsTab::default(),
             inventory_tab: InventoryTab::new(&character.inventory),
             command_line: CommandLine::default(),
             catalog,
@@ -157,6 +160,14 @@ impl App {
             return;
         }
 
+        if self.selected_tab == SelectedTab::Spells
+            && self
+                .spells_tab
+                .handle_key(key, &self.catalog, &mut self.character)
+        {
+            return;
+        }
+
         if self.selected_tab == SelectedTab::Inventory
             && self.inventory_tab.handle_key(
                 key,
@@ -177,6 +188,7 @@ impl App {
             Char('2') => self.tab_n(1),
             Char('3') => self.tab_n(2),
             Char('4') => self.tab_n(3),
+            Char('5') => self.tab_n(4),
             _ => {}
         }
     }
@@ -216,6 +228,10 @@ impl App {
             }
             SelectedTab::Attack => {
                 self.attack_tab
+                    .render(inner_area, buf, &self.catalog, &self.character)
+            }
+            SelectedTab::Spells => {
+                self.spells_tab
                     .render(inner_area, buf, &self.catalog, &self.character)
             }
             SelectedTab::Inventory => self.inventory_tab.render(

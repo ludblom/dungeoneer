@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::character::ability::{abilities_from_refs, Ability};
+use crate::character::ability::{abilities_from_refs, ability_from_ref, Ability};
 use crate::character::skill::Skill;
 use crate::srd::ApiRef;
 use crate::srd::Choice;
@@ -16,6 +16,15 @@ pub struct Class {
     pub proficiency_choices: Vec<Choice<ProficiencyOption>>,
     #[serde(default)]
     pub multi_classing: MultiClassing,
+    #[serde(default)]
+    pub spellcasting: Option<ClassSpellcasting>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ClassSpellcasting {
+    pub level: u32,
+    #[serde(deserialize_with = "ability_from_ref")]
+    pub spellcasting_ability: Ability,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -43,6 +52,50 @@ pub struct ClassLevel {
     #[serde(default)]
     pub subclass: Option<ApiRef>,
     pub features: Vec<ApiRef>,
+    #[serde(default)]
+    pub spellcasting: Option<LevelSpellcasting>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct LevelSpellcasting {
+    #[serde(default)]
+    pub cantrips_known: Option<u32>,
+    #[serde(default)]
+    pub spells_known: Option<u32>,
+    #[serde(default)]
+    pub spell_slots_level_1: u32,
+    #[serde(default)]
+    pub spell_slots_level_2: u32,
+    #[serde(default)]
+    pub spell_slots_level_3: u32,
+    #[serde(default)]
+    pub spell_slots_level_4: u32,
+    #[serde(default)]
+    pub spell_slots_level_5: u32,
+    #[serde(default)]
+    pub spell_slots_level_6: u32,
+    #[serde(default)]
+    pub spell_slots_level_7: u32,
+    #[serde(default)]
+    pub spell_slots_level_8: u32,
+    #[serde(default)]
+    pub spell_slots_level_9: u32,
+}
+
+impl LevelSpellcasting {
+    pub fn spell_slots(&self) -> [u32; 9] {
+        [
+            self.spell_slots_level_1,
+            self.spell_slots_level_2,
+            self.spell_slots_level_3,
+            self.spell_slots_level_4,
+            self.spell_slots_level_5,
+            self.spell_slots_level_6,
+            self.spell_slots_level_7,
+            self.spell_slots_level_8,
+            self.spell_slots_level_9,
+        ]
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

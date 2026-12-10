@@ -68,7 +68,7 @@ struct AbilityRef {
     index: Ability,
 }
 
-fn ability_from_ref<'de, D: Deserializer<'de>>(d: D) -> Result<Ability, D::Error> {
+pub fn ability_from_ref<'de, D: Deserializer<'de>>(d: D) -> Result<Ability, D::Error> {
     Ok(AbilityRef::deserialize(d)?.index)
 }
 

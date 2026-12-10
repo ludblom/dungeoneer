@@ -1,6 +1,7 @@
 pub mod attack;
 pub mod inventory;
 pub mod overview;
+pub mod spells;
 
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 use strum::{Display, EnumIter, FromRepr};
@@ -12,6 +13,8 @@ pub enum SelectedTab {
     Overview,
     #[strum(to_string = "Attack")]
     Attack,
+    #[strum(to_string = "Spells")]
+    Spells,
     #[strum(to_string = "Inventory")]
     Inventory,
     #[strum(to_string = "Description")]
@@ -46,6 +49,7 @@ impl SelectedTab {
         match self {
             SelectedTab::Overview => tailwind::NEUTRAL,
             SelectedTab::Attack => tailwind::NEUTRAL,
+            SelectedTab::Spells => tailwind::NEUTRAL,
             SelectedTab::Inventory => tailwind::NEUTRAL,
             SelectedTab::Description => tailwind::NEUTRAL,
         }
@@ -72,7 +76,10 @@ impl Widget for SelectedTab {
     fn render(self, area: Rect, buf: &mut Buffer) {
         match self {
             // These need the character, so the App renders them.
-            SelectedTab::Overview | SelectedTab::Attack | SelectedTab::Inventory => {}
+            SelectedTab::Overview
+            | SelectedTab::Attack
+            | SelectedTab::Spells
+            | SelectedTab::Inventory => {}
             SelectedTab::Description => self.render_tab_description(area, buf),
         }
     }

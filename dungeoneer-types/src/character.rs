@@ -6,6 +6,7 @@ pub mod inventory;
 pub mod money;
 pub mod race;
 pub mod skill;
+pub mod spellcasting;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,7 @@ use crate::character::hit_points::HitPoints;
 use crate::character::inventory::Inventory;
 use crate::character::money::Wallet;
 use crate::character::race::RaceSelection;
+use crate::character::spellcasting::ExpendedSlots;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Character {
@@ -23,6 +25,8 @@ pub struct Character {
     pub classes: Vec<ClassSelection>,
     #[serde(default)]
     pub hit_points: HitPoints,
+    #[serde(default)]
+    pub expended_slots: ExpendedSlots,
     pub base_scores: AbilityScores,
     pub inventory: Inventory,
     pub wallet: Wallet,
