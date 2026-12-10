@@ -1,8 +1,9 @@
 use dungeoneer_api::catalog::ItemCatalog;
 use dungeoneer_api::character::inventory::{
     add_item, attuned_items, is_active, is_equippable, remove_item, requires_attunement,
-    set_attuned, set_equipped, total_weight, InventoryError, MAX_ATTUNED,
+    set_attuned, set_base_item, set_equipped, total_weight, InventoryError, MAX_ATTUNED,
 };
+use dungeoneer_api::equipment::weapons::{base_weapon, base_weapon_choices, BaseWeapon};
 use dungeoneer_types::character::inventory::{Inventory, InventoryEntry};
 use dungeoneer_types::character::money::CoinUnit;
 use dungeoneer_types::equipment::armor::{ArmorCategory, ArmorStats};
@@ -16,11 +17,19 @@ use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 const HELP: &str =
     "j/k move · e equip · t attune · +/- qty · d remove · a add · : command · h/l tabs · q quit";
 const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Esc close";
+const BASE_POPUP_HELP: &str = "j/k move · Enter choose · Esc close";
 
 pub struct InventoryTab {
     table_state: TableState,
     popup: Option<AddItemPopup>,
+    base_popup: Option<BaseWeaponPopup>,
     message: Option<String>,
+}
+
+struct BaseWeaponPopup {
+    item: String,
+    choices: Vec<String>,
+    table_state: TableState,
 }
 
 struct AddItemPopup {
@@ -39,6 +48,7 @@ impl InventoryTab {
         InventoryTab {
             table_state: TableState::default().with_selected(selected),
             popup: None,
+            base_popup: None,
             message: None,
         }
     }
@@ -59,6 +69,13 @@ impl InventoryTab {
             return true;
         }
 
+        if let Some(mut popup) = self.base_popup.take() {
+            if self.handle_base_popup_key(&mut popup, key, items, inventory) {
+                self.base_popup = Some(popup);
+            }
+            return true;
+        }
+
         use KeyCode::*;
         match key.code {
             Char('j') | Down => self.move_selection(inventory, 1),
@@ -68,6 +85,7 @@ impl InventoryTab {
             Char('+') | Char('=') => self.change_quantity(items, inventory, 1),
             Char('-') => self.change_quantity(items, inventory, -1),
             Char('d') => self.remove_selected(items, inventory),
+            Char('b') => self.open_base_popup(items, inventory),
             Char('a') => {
                 let mut popup = AddItemPopup {
                     query: String::new(),
@@ -113,6 +131,83 @@ impl InventoryTab {
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 popup.query.push(c);
                 popup.update_results(items);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn open_base_popup(&mut self, items: &ItemCatalog, inventory: &Inventory) {
+        let Some(entry) = self.selected_entry(inventory) else {
+            return;
+        };
+        let Some(item) = items.get(&entry.item) else {
+            return;
+        };
+        let name = &item.base.name;
+        match base_weapon(item) {
+            None => self.message = Some(format!("{name} has no base weapon to choose")),
+            Some(BaseWeapon::Fixed(base)) => {
+                self.message = Some(format!("{name} is always a {}", item_name(items, base)));
+            }
+            Some(_) => {
+                let choices: Vec<String> = base_weapon_choices(item, items)
+                    .iter()
+                    .map(|choice| choice.base.index.clone())
+                    .collect();
+                let current = entry
+                    .base_item
+                    .as_ref()
+                    .and_then(|base| choices.iter().position(|c| c == base));
+                self.base_popup = Some(BaseWeaponPopup {
+                    item: entry.item.clone(),
+                    choices,
+                    table_state: TableState::default().with_selected(current.or(Some(0))),
+                });
+            }
+        }
+    }
+
+    fn handle_base_popup_key(
+        &mut self,
+        popup: &mut BaseWeaponPopup,
+        key: KeyEvent,
+        items: &ItemCatalog,
+        inventory: &mut Inventory,
+    ) -> bool {
+        match key.code {
+            KeyCode::Esc => return false,
+            KeyCode::Enter => {
+                let chosen = popup
+                    .table_state
+                    .selected()
+                    .and_then(|row| popup.choices.get(row));
+                if let Some(base) = chosen {
+                    self.message = Some(match set_base_item(inventory, items, &popup.item, base) {
+                        Ok(()) => format!(
+                            "{} is now a {}",
+                            item_name(items, &popup.item),
+                            item_name(items, base)
+                        ),
+                        Err(e) => error_message(items, &e),
+                    });
+                }
+                return false;
+            }
+            KeyCode::Char('j') | KeyCode::Down => {
+                let last = popup.choices.len().saturating_sub(1);
+                let next = popup
+                    .table_state
+                    .selected()
+                    .map_or(0, |r| (r + 1).min(last));
+                popup.table_state.select(Some(next));
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                let next = popup
+                    .table_state
+                    .selected()
+                    .map_or(0, |r| r.saturating_sub(1));
+                popup.table_state.select(Some(next));
             }
             _ => {}
         }
@@ -245,6 +340,9 @@ impl InventoryTab {
         render_details(details_area, buf, items, selected);
 
         if let Some(popup) = &mut self.popup {
+            popup.render(area, buf, items);
+        }
+        if let Some(popup) = &mut self.base_popup {
             popup.render(area, buf, items);
         }
     }
@@ -380,6 +478,37 @@ impl AddItemPopup {
         StatefulWidget::render(table, list_area, buf, &mut self.table_state);
 
         Line::from(POPUP_HELP).dim().render(help_area, buf);
+    }
+}
+
+impl BaseWeaponPopup {
+    fn render(&mut self, area: Rect, buf: &mut Buffer, items: &ItemCatalog) {
+        use Constraint::*;
+        let area = centered(area, 50, 70);
+        Clear.render(area, buf);
+
+        let block = tab_block(&format!(" Base weapon: {} ", item_name(items, &self.item)));
+        let inner = block.inner(area);
+        block.render(area, buf);
+        let [list_area, help_area] = Layout::vertical([Min(0), Length(1)]).areas(inner);
+
+        let rows = self.choices.iter().filter_map(|index| {
+            let item = items.get(index)?;
+            let damage = item
+                .weapon()
+                .and_then(|w| w.damage.as_ref())
+                .map(|d| format!("{} {}", d.damage_dice, d.damage_type.name.to_lowercase()))
+                .unwrap_or_default();
+            Some(Row::new([
+                Cell::from(item.base.name.as_str()),
+                Cell::from(damage).dim(),
+            ]))
+        });
+        let table = Table::new(rows, [Fill(1), Length(18)])
+            .row_highlight_style(Style::new().reversed())
+            .highlight_symbol("> ");
+        StatefulWidget::render(table, list_area, buf, &mut self.table_state);
+        Line::from(BASE_POPUP_HELP).dim().render(help_area, buf);
     }
 }
 
@@ -543,6 +672,19 @@ fn magic_lines(
         };
         lines.push(stat_line("Attunement", attunement.to_string()));
     }
+    if let Some(item) = items.get(&entry.item) {
+        let base = match base_weapon(item) {
+            None => None,
+            Some(BaseWeapon::Fixed(base)) => Some(item_name(items, base)),
+            Some(_) => Some(match &entry.base_item {
+                Some(base) => format!("{} (b to change)", item_name(items, base)),
+                None => "not chosen, press b".to_string(),
+            }),
+        };
+        if let Some(base) = base {
+            lines.push(stat_line("Base weapon", base));
+        }
+    }
     if !items.get(&entry.item).is_some_and(is_equippable) {
         return;
     }
@@ -558,7 +700,7 @@ fn stat_line(label: &str, value: String) -> Line<'static> {
     Line::from(vec![format!("{label}: ").bold(), Span::from(value)])
 }
 
-fn tab_block(title: &str) -> Block<'static> {
+pub(crate) fn tab_block(title: &str) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
         .border_set(symbols::border::PLAIN)

@@ -5,6 +5,7 @@ use dungeoneer_types::equipment::armor::{ArmorCategory, ArmorStats};
 use dungeoneer_types::equipment::item::{Item, ItemKind};
 
 use crate::catalog::ItemCatalog;
+use crate::equipment::weapons::{base_weapon, base_weapon_choices, BaseWeapon};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InventoryError {
@@ -13,6 +14,8 @@ pub enum InventoryError {
     NotEquippable(String),
     NoAttunement(String),
     TooManyAttuned,
+    NoBaseItemChoice(String),
+    InvalidBaseItem { item: String, base: String },
     ZeroQuantity,
 }
 
@@ -23,6 +26,12 @@ impl fmt::Display for InventoryError {
             InventoryError::NotInInventory(item) => write!(f, "'{item}' is not in the inventory"),
             InventoryError::NotEquippable(item) => write!(f, "'{item}' can't be equipped"),
             InventoryError::NoAttunement(item) => write!(f, "'{item}' doesn't require attunement"),
+            InventoryError::NoBaseItemChoice(item) => {
+                write!(f, "'{item}' has no base weapon to choose")
+            }
+            InventoryError::InvalidBaseItem { item, base } => {
+                write!(f, "'{base}' can't be the base weapon of '{item}'")
+            }
             InventoryError::TooManyAttuned => {
                 write!(f, "already attuned to {MAX_ATTUNED} items")
             }
@@ -76,6 +85,39 @@ pub fn set_attuned(
     Ok(())
 }
 
+pub fn set_base_item(
+    inventory: &mut Inventory,
+    items: &ItemCatalog,
+    index: &str,
+    base: &str,
+) -> Result<(), InventoryError> {
+    if inventory.get(index).is_none() {
+        return Err(InventoryError::NotInInventory(index.to_string()));
+    }
+    let item = items
+        .get(index)
+        .ok_or_else(|| InventoryError::UnknownItem(index.to_string()))?;
+    match base_weapon(item) {
+        None | Some(BaseWeapon::Fixed(_)) => {
+            return Err(InventoryError::NoBaseItemChoice(index.to_string()));
+        }
+        Some(_) => {}
+    }
+    if !base_weapon_choices(item, items)
+        .iter()
+        .any(|choice| choice.base.index == base)
+    {
+        return Err(InventoryError::InvalidBaseItem {
+            item: index.to_string(),
+            base: base.to_string(),
+        });
+    }
+    if let Some(entry) = inventory.get_mut(index) {
+        entry.base_item = Some(base.to_string());
+    }
+    Ok(())
+}
+
 pub fn is_equippable(item: &Item) -> bool {
     match &item.kind {
         ItemKind::Armor(_) | ItemKind::Weapon(_) => true,
@@ -106,6 +148,7 @@ pub fn add_item(
             quantity,
             equipped: false,
             attuned: false,
+            base_item: None,
         }),
     }
     Ok(())
@@ -397,5 +440,40 @@ mod tests {
         let (body, shield) = equipped_armor(&inv, &items);
         assert_eq!(body.unwrap().armor_class.base, 16);
         assert_eq!(shield.unwrap().armor_class.base, 2);
+    }
+
+    #[test]
+    fn choosing_a_base_weapon() {
+        let items = catalog();
+        let mut inv = Inventory::default();
+        add_item(&mut inv, &items, "weapon-1", 1).unwrap();
+        add_item(&mut inv, &items, "flame-tongue", 1).unwrap();
+        add_item(&mut inv, &items, "staff-of-fire", 1).unwrap();
+        add_item(&mut inv, &items, "longsword", 1).unwrap();
+
+        set_base_item(&mut inv, &items, "weapon-1", "longsword").unwrap();
+        assert_eq!(
+            inv.get("weapon-1").unwrap().base_item.as_deref(),
+            Some("longsword")
+        );
+        assert_eq!(
+            set_base_item(&mut inv, &items, "flame-tongue", "dagger"),
+            Err(InventoryError::InvalidBaseItem {
+                item: "flame-tongue".to_string(),
+                base: "dagger".to_string()
+            })
+        );
+        for index in ["staff-of-fire", "longsword"] {
+            assert_eq!(
+                set_base_item(&mut inv, &items, index, "dagger"),
+                Err(InventoryError::NoBaseItemChoice(index.to_string()))
+            );
+        }
+        assert_eq!(
+            set_base_item(&mut inv, &items, "dagger-of-venom", "dagger"),
+            Err(InventoryError::NotInInventory(
+                "dagger-of-venom".to_string()
+            ))
+        );
     }
 }

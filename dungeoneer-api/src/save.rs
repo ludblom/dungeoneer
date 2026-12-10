@@ -119,6 +119,7 @@ mod tests {
             quantity: 1,
             equipped: true,
             attuned: false,
+            base_item: None,
         });
         character
     }

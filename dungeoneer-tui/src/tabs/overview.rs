@@ -512,11 +512,11 @@ fn marker(proficient: bool) -> &'static str {
 }
 
 /// +2, +0, -1
-fn signed(value: i64) -> String {
+pub(crate) fn signed(value: i64) -> String {
     format!("{value:+}")
 }
 
-fn abbreviation(ability: Ability) -> &'static str {
+pub(crate) fn abbreviation(ability: Ability) -> &'static str {
     match ability {
         Ability::Str => "STR",
         Ability::Dex => "DEX",

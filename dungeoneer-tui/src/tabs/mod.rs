@@ -1,3 +1,4 @@
+pub mod attack;
 pub mod inventory;
 pub mod overview;
 
@@ -60,12 +61,6 @@ impl SelectedTab {
 
     // TODO: Add Widgets here in seperate files to clean it all up a little bit
     // https://docs.rs/ratatui/latest/ratatui/widgets/trait.Widget.html
-    fn render_tab_attack(&self, area: Rect, buf: &mut Buffer) {
-        Paragraph::new("Attack")
-            .block(self.block())
-            .render(area, buf)
-    }
-
     fn render_tab_description(&self, area: Rect, buf: &mut Buffer) {
         Paragraph::new("Description")
             .block(self.block())
@@ -76,9 +71,8 @@ impl SelectedTab {
 impl Widget for SelectedTab {
     fn render(self, area: Rect, buf: &mut Buffer) {
         match self {
-            SelectedTab::Attack => self.render_tab_attack(area, buf),
             // These need the character, so the App renders them.
-            SelectedTab::Overview | SelectedTab::Inventory => {}
+            SelectedTab::Overview | SelectedTab::Attack | SelectedTab::Inventory => {}
             SelectedTab::Description => self.render_tab_description(area, buf),
         }
     }

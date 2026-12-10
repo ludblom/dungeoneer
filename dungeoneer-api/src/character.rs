@@ -1,4 +1,5 @@
 pub mod ability;
+pub mod attack;
 pub mod class;
 pub mod hit_points;
 pub mod inventory;

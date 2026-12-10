@@ -14,6 +14,7 @@ use ratatui::DefaultTerminal;
 use strum::IntoEnumIterator;
 
 use crate::command::{CommandAction, CommandContext, CommandLine};
+use crate::tabs::attack::AttackTab;
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
 use crate::tabs::SelectedTab;
@@ -27,6 +28,7 @@ pub struct App {
     catalog: Catalog,
     character: Character,
     overview_tab: OverviewTab,
+    attack_tab: AttackTab,
     inventory_tab: InventoryTab,
     command_line: CommandLine,
     autosave: Autosave,
@@ -56,6 +58,7 @@ impl App {
             state: AppState::Running,
             selected_tab: SelectedTab::default(),
             overview_tab: OverviewTab::default(),
+            attack_tab: AttackTab::default(),
             inventory_tab: InventoryTab::new(&character.inventory),
             command_line: CommandLine::default(),
             catalog,
@@ -150,6 +153,10 @@ impl App {
             return;
         }
 
+        if self.selected_tab == SelectedTab::Attack && self.attack_tab.handle_key(key) {
+            return;
+        }
+
         if self.selected_tab == SelectedTab::Inventory
             && self.inventory_tab.handle_key(
                 key,
@@ -205,6 +212,10 @@ impl App {
         match self.selected_tab {
             SelectedTab::Overview => {
                 self.overview_tab
+                    .render(inner_area, buf, &self.catalog, &self.character)
+            }
+            SelectedTab::Attack => {
+                self.attack_tab
                     .render(inner_area, buf, &self.catalog, &self.character)
             }
             SelectedTab::Inventory => self.inventory_tab.render(

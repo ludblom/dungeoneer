@@ -8,6 +8,8 @@ pub struct InventoryEntry {
     pub equipped: bool,
     #[serde(default)]
     pub attuned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_item: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
