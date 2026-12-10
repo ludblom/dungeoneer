@@ -26,3 +26,17 @@
   something outside the common items when playing. Would even say it has nothing
   to do about homebrewing. Would be enough with a header, optional description
   and optional weight.
+
+- [ ] **Should we calculate the Hit/DC or not?**
+
+  Still not sure about this. I do not want too much magic happening behind the
+  scene, but lets say that a particular spell do not come from ex sorcerer, but
+  exists because it is our choice for the High Elf cantrip. Sorcerer by default
+  uses Dexterity to calculate hit, but when the cantrip is chosen this way the
+  hit is based on our intelligence, not the dexterity. A simple way of solving
+  this is allowing the user to add comments to spells and then they can there
+  just mark it as special, otherwise we need to calculate this and hence also
+  keep track of it.
+
+  Also, the way we have it now, we loose one cantrip for the same reason, so
+  something has to be done.

@@ -329,10 +329,10 @@ mod tests {
     #[test]
     fn attack_bonus_and_save_dc() {
         let classes = ClassCatalog::load().unwrap();
-        let mut samson = character(&[("sorcerer", 13), ("paladin", 1), ("fighter", 2)]);
-        samson.base_scores.cha = 20;
-        samson.base_scores.wis = 10;
-        let casters = spellcasters(&samson, &classes, &samson.base_scores);
+        let mut test_char = character(&[("sorcerer", 13), ("paladin", 1), ("fighter", 2)]);
+        test_char.base_scores.cha = 20;
+        test_char.base_scores.wis = 10;
+        let casters = spellcasters(&test_char, &classes, &test_char.base_scores);
         assert_eq!(casters.len(), 1);
         assert_eq!(casters[0].ability, Ability::Cha);
         assert_eq!(
