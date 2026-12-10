@@ -50,4 +50,6 @@ pub struct ClassSelection {
     pub skill_choices: Vec<Skill>,
     #[serde(default)]
     pub ability_score_improvements: Vec<[Ability; 2]>,
+    #[serde(default)]
+    pub hit_point_rolls: Vec<u32>,
 }

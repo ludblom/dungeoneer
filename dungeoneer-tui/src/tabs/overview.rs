@@ -1,6 +1,9 @@
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::ability::ability_modifier;
 use dungeoneer_api::character::class::{class_name, selected_subclass, subclass_name, ClassError};
+use dungeoneer_api::character::hit_points::{
+    current_hit_points, gain_temporary, heal, max_hit_points, take_damage,
+};
 use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_api::character::{
@@ -11,13 +14,160 @@ use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::defense::Defense;
 use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+const HELP: &str = "- damage · + heal · t temp HP · h/l tabs · q quit";
+const POPUP_HELP: &str = "type a number · Enter apply · Esc cancel";
 const MISSING: &str = "—";
 const PROFICIENT: &str = "●";
 const NOT_PROFICIENT: &str = "○";
 
-pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
+#[derive(Default)]
+pub struct OverviewTab {
+    popup: Option<HitPointPopup>,
+    message: Option<String>,
+}
+
+struct HitPointPopup {
+    action: HitPointAction,
+    amount: String,
+}
+
+#[derive(Clone, Copy)]
+enum HitPointAction {
+    Damage,
+    Heal,
+    Temporary,
+}
+
+impl HitPointAction {
+    fn title(self) -> &'static str {
+        match self {
+            HitPointAction::Damage => " Damage ",
+            HitPointAction::Heal => " Heal ",
+            HitPointAction::Temporary => " Temporary HP ",
+        }
+    }
+}
+
+impl OverviewTab {
+    pub fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        catalog: &Catalog,
+        character: &mut Character,
+    ) -> bool {
+        self.message = None;
+
+        if let Some(mut popup) = self.popup.take() {
+            match key.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter => self.apply(&popup, catalog, character),
+                KeyCode::Backspace => {
+                    popup.amount.pop();
+                    self.popup = Some(popup);
+                }
+                KeyCode::Char(c) if c.is_ascii_digit() && popup.amount.len() < 4 => {
+                    popup.amount.push(c);
+                    self.popup = Some(popup);
+                }
+                _ => self.popup = Some(popup),
+            }
+            return true;
+        }
+
+        let action = match key.code {
+            KeyCode::Char('-') => HitPointAction::Damage,
+            KeyCode::Char('+') | KeyCode::Char('=') => HitPointAction::Heal,
+            KeyCode::Char('t') => HitPointAction::Temporary,
+            _ => return false,
+        };
+        self.popup = Some(HitPointPopup {
+            action,
+            amount: String::new(),
+        });
+        true
+    }
+
+    fn apply(&mut self, popup: &HitPointPopup, catalog: &Catalog, character: &mut Character) {
+        let Ok(amount) = popup.amount.parse::<u32>() else {
+            return;
+        };
+        let scores = ability_scores(character, &catalog.races, &catalog.classes)
+            .unwrap_or(character.base_scores);
+        let Ok(max) = max_hit_points(character, &catalog.races, &catalog.classes, &scores) else {
+            self.message = Some("Max HP is unknown, check the class in the save file".to_string());
+            return;
+        };
+        let hit_points = &mut character.hit_points;
+        self.message = Some(match popup.action {
+            HitPointAction::Damage => {
+                take_damage(hit_points, amount, max);
+                format!("Took {amount} damage")
+            }
+            HitPointAction::Heal => {
+                heal(hit_points, amount, max);
+                format!("Healed {amount} HP")
+            }
+            HitPointAction::Temporary => {
+                let before = hit_points.temporary;
+                gain_temporary(hit_points, amount);
+                if hit_points.temporary == amount {
+                    format!("Gained {amount} temporary HP")
+                } else {
+                    format!("Kept {before} temporary HP, they don't stack")
+                }
+            }
+        });
+    }
+
+    pub fn render(&self, area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
+        use Constraint::*;
+        let [main_area, help_area] = Layout::vertical([Min(0), Length(1)]).areas(area);
+        render(main_area, buf, catalog, character);
+
+        match &self.message {
+            Some(message) => Line::from(format!(" {message}"))
+                .fg(tailwind::AMBER.c400)
+                .render(help_area, buf),
+            None => Line::from(format!(" {HELP}")).dim().render(help_area, buf),
+        }
+
+        if let Some(popup) = &self.popup {
+            popup.render(area, buf);
+        }
+    }
+}
+
+impl HitPointPopup {
+    fn render(&self, area: Rect, buf: &mut Buffer) {
+        let width = 44.min(area.width);
+        let height = 5.min(area.height);
+        let popup_area = Rect {
+            x: area.x + (area.width - width) / 2,
+            y: area.y + (area.height - height) / 2,
+            width,
+            height,
+        };
+        Clear.render(popup_area, buf);
+        let block = block(self.action.title());
+        let inner = block.inner(popup_area);
+        block.render(popup_area, buf);
+        let lines = vec![
+            Line::from(vec![
+                "Amount: ".bold(),
+                Span::from(self.amount.as_str()),
+                "_".slow_blink(),
+            ]),
+            Line::default(),
+            Line::from(POPUP_HELP).dim(),
+        ];
+        Paragraph::new(lines).render(inner, buf);
+    }
+}
+
+fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
     use Constraint::*;
 
     let scores = ability_scores(character, &catalog.races, &catalog.classes);
@@ -38,7 +188,7 @@ pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Chara
     let proficiencies = proficiencies.unwrap_or_default();
 
     let [top, bottom] = Layout::vertical([Length(5), Min(0)]).areas(area);
-    let [abilities_area, combat_area] = Layout::horizontal([Min(0), Length(38)]).areas(top);
+    let [abilities_area, combat_area] = Layout::horizontal([Min(0), Length(42)]).areas(top);
     let [saves_area, skills_area, right_area] =
         Layout::horizontal([Length(26), Length(36), Min(0)]).areas(bottom);
     let [senses_area, defenses_area] = Layout::vertical([Length(6), Min(0)]).areas(right_area);
@@ -115,19 +265,27 @@ fn render_combat(
             "Prof. bonus",
             signed(proficiency_bonus(character_level(character))),
         ),
+        Row::new([
+            Cell::from("HP").fg(tailwind::SLATE.c400),
+            hit_point_cell(catalog, character, scores),
+            Cell::from("Initiative").fg(tailwind::SLATE.c400),
+            right_aligned(signed(initiative(scores))).bold(),
+        ]),
         stat_row(
-            "HP",
-            format!("{MISSING} / {MISSING}"),
-            "Initiative",
-            signed(initiative(scores)),
+            "Temp HP",
+            match character.hit_points.temporary {
+                0 => MISSING.to_string(),
+                temporary => temporary.to_string(),
+            },
+            "Speed",
+            speed,
         ),
-        stat_row("Speed", speed, "", String::new()),
     ];
     let widths = [
-        Constraint::Length(5),
-        Constraint::Length(6),
+        Constraint::Length(7),
+        Constraint::Length(9),
         Constraint::Length(11),
-        Constraint::Length(3),
+        Constraint::Length(5),
     ];
     let table = Table::new(rows, widths)
         .column_spacing(2)
@@ -269,6 +427,25 @@ fn render_defenses(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &
         .wrap(Wrap { trim: true })
         .block(block(" Defenses "))
         .render(area, buf);
+}
+
+fn hit_point_cell(
+    catalog: &Catalog,
+    character: &Character,
+    scores: &AbilityScores,
+) -> Cell<'static> {
+    let Ok(max) = max_hit_points(character, &catalog.races, &catalog.classes, scores) else {
+        return right_aligned(format!("{MISSING} / {MISSING}"));
+    };
+    let current = current_hit_points(&character.hit_points, max);
+    let color = if current * 4 <= max {
+        tailwind::RED.c400
+    } else if current * 2 <= max {
+        tailwind::AMBER.c400
+    } else {
+        tailwind::GREEN.c400
+    };
+    right_aligned(format!("{current}/{max}")).bold().fg(color)
 }
 
 fn stat_row(

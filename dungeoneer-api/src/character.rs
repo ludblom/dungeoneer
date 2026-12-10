@@ -1,5 +1,6 @@
 pub mod ability;
 pub mod class;
+pub mod hit_points;
 pub mod inventory;
 pub mod race;
 pub mod skill;
@@ -364,6 +365,7 @@ mod tests {
             level: 1,
             skill_choices: vec![Skill::Athletics, Skill::Perception],
             ability_score_improvements: Vec::new(),
+            hit_point_rolls: Vec::new(),
         };
         let proficiencies = proficiencies(&fighter, &catalog.classes).unwrap();
         assert_eq!(proficiencies.saving_throws, [Ability::Str, Ability::Con]);

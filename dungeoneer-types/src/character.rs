@@ -1,6 +1,7 @@
 pub mod ability;
 pub mod class;
 pub mod defense;
+pub mod hit_points;
 pub mod inventory;
 pub mod money;
 pub mod race;
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::ability::AbilityScores;
 use crate::character::class::ClassSelection;
+use crate::character::hit_points::HitPoints;
 use crate::character::inventory::Inventory;
 use crate::character::money::Wallet;
 use crate::character::race::RaceSelection;
@@ -19,6 +21,8 @@ pub struct Character {
     pub name: String,
     pub race: RaceSelection,
     pub class: ClassSelection,
+    #[serde(default)]
+    pub hit_points: HitPoints,
     pub base_scores: AbilityScores,
     pub inventory: Inventory,
     pub wallet: Wallet,

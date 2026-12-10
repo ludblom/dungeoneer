@@ -24,6 +24,14 @@ pub enum ClassError {
         allowed: usize,
         got: usize,
     },
+    TooManyHitPointRolls {
+        allowed: usize,
+        got: usize,
+    },
+    InvalidHitPointRoll {
+        roll: u32,
+        die: u32,
+    },
     WrongNumberOfChoices {
         expected: usize,
         got: usize,
@@ -214,6 +222,7 @@ mod tests {
             level: 1,
             skill_choices,
             ability_score_improvements: Vec::new(),
+            hit_point_rolls: Vec::new(),
         }
     }
 
@@ -283,6 +292,7 @@ mod tests {
                 level: 1,
                 skill_choices: Vec::new(),
                 ability_score_improvements: Vec::new(),
+                hit_point_rolls: Vec::new(),
             };
             unarmored_defenses(&selection, &classes)
                 .iter()
