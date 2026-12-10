@@ -1,10 +1,12 @@
 use serde::de::value::{Error, StrDeserializer};
 use serde::Deserialize;
 
+use dungeoneer_types::character::ability::Ability;
 use dungeoneer_types::character::class::{Class, ClassSelection, ProficiencyOption, Subclass};
 use dungeoneer_types::character::skill::Skill;
 
 use crate::catalog::ClassCatalog;
+use crate::equipment::armor::UnarmoredDefense;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassError {
@@ -53,6 +55,36 @@ pub fn subclass_name(selection: &ClassSelection, classes: &ClassCatalog) -> Opti
             .map(|s| s.name.clone())
             .unwrap_or_else(|| index.clone()),
     )
+}
+
+pub fn unarmored_defenses(
+    selection: &ClassSelection,
+    classes: &ClassCatalog,
+) -> Vec<UnarmoredDefense> {
+    let mut defenses = Vec::new();
+    match selection.class.as_str() {
+        "barbarian" => defenses.push(UnarmoredDefense {
+            base: 10,
+            extra_ability: Some(Ability::Con),
+            allows_shield: true,
+        }),
+        "monk" => defenses.push(UnarmoredDefense {
+            base: 10,
+            extra_ability: Some(Ability::Wis),
+            allows_shield: false,
+        }),
+        _ => {}
+    }
+    if let Ok(Some(subclass)) = selected_subclass(selection, classes) {
+        if subclass.index == "draconic" {
+            defenses.push(UnarmoredDefense {
+                base: 13,
+                extra_ability: None,
+                allows_shield: true,
+            });
+        }
+    }
+    defenses
 }
 
 pub fn class_name(selection: &ClassSelection, classes: &ClassCatalog) -> String {
@@ -186,6 +218,32 @@ mod tests {
             Err(ClassError::UnknownClass("blood-hunter".to_string()))
         );
         assert_eq!(class_name(&homebrew, &classes), "blood-hunter");
+    }
+
+    #[test]
+    fn unarmored_defense_from_class_and_subclass() {
+        let classes = ClassCatalog::load().unwrap();
+        let defenses = |class: &str, subclass: Option<&str>| {
+            let selection = ClassSelection {
+                class: class.to_string(),
+                subclass: subclass.map(str::to_string),
+                level: 1,
+                skill_choices: Vec::new(),
+            };
+            unarmored_defenses(&selection, &classes)
+                .iter()
+                .map(|d| (d.base, d.extra_ability, d.allows_shield))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            defenses("barbarian", None),
+            [(10, Some(Ability::Con), true)]
+        );
+        assert_eq!(defenses("monk", None), [(10, Some(Ability::Wis), false)]);
+        assert_eq!(defenses("sorcerer", Some("draconic")), [(13, None, true)]);
+        assert!(defenses("sorcerer", None).is_empty());
+        assert!(defenses("rogue", Some("draconic")).is_empty());
+        assert!(defenses("wizard", None).is_empty());
     }
 
     #[test]

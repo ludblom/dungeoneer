@@ -98,7 +98,7 @@ fn render_combat(
     character: &Character,
     scores: &AbilityScores,
 ) {
-    let ac = armor_class(character, &catalog.items, scores);
+    let ac = armor_class(character, &catalog.items, &catalog.classes, scores);
     let speed = walking_speed(character, &catalog.races, &catalog.items, scores)
         .map(|s| format!("{s} ft"))
         .unwrap_or_else(|| MISSING.to_string());

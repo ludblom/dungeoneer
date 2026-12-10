@@ -11,7 +11,7 @@ use dungeoneer_types::equipment::armor::ArmorCategory;
 
 use crate::catalog::{ClassCatalog, ItemCatalog, RaceCatalog};
 use crate::character::ability::{ability_modifier, add};
-use crate::character::class::{class_skills, selected_class, ClassError};
+use crate::character::class::{class_skills, selected_class, unarmored_defenses, ClassError};
 use crate::character::inventory::equipped_armor;
 use crate::character::race::{racial_ability_bonuses, RaceError};
 use crate::equipment::armor;
@@ -45,9 +45,21 @@ pub fn ability_scores(
     Ok(add(&character.base_scores, &bonuses))
 }
 
-pub fn armor_class(character: &Character, items: &ItemCatalog, scores: &AbilityScores) -> i64 {
+pub fn armor_class(
+    character: &Character,
+    items: &ItemCatalog,
+    classes: &ClassCatalog,
+    scores: &AbilityScores,
+) -> i64 {
     let (body, shield) = equipped_armor(&character.inventory, items);
-    armor::armor_class(body, shield, ability_modifier(scores, Ability::Dex))
+    let armored = armor::armor_class(body, shield, ability_modifier(scores, Ability::Dex));
+    if body.is_some() {
+        return armored;
+    }
+    unarmored_defenses(&character.class, classes)
+        .iter()
+        .filter_map(|defense| armor::unarmored_armor_class(defense, shield, scores))
+        .fold(armored, i64::max)
 }
 
 pub fn proficiency_bonus(level: u32) -> i64 {
@@ -139,11 +151,44 @@ mod tests {
         let catalog = Catalog::load().unwrap();
         let mut thorin = character("dwarf", None, 15);
         let scores = thorin.base_scores; // DEX 13: +1
-        assert_eq!(armor_class(&thorin, &catalog.items, &scores), 11);
+        assert_eq!(
+            armor_class(&thorin, &catalog.items, &catalog.classes, &scores),
+            11
+        );
 
         wear(&mut thorin, &catalog.items, "chain-mail");
         wear(&mut thorin, &catalog.items, "shield");
-        assert_eq!(armor_class(&thorin, &catalog.items, &scores), 18);
+        assert_eq!(
+            armor_class(&thorin, &catalog.items, &catalog.classes, &scores),
+            18
+        );
+    }
+
+    #[test]
+    fn unarmored_defense_only_without_body_armor() {
+        let catalog = Catalog::load().unwrap();
+        let ac = |c: &Character| armor_class(c, &catalog.items, &catalog.classes, &c.base_scores);
+
+        let mut sorcerer = character("human", None, 10);
+        sorcerer.class.class = "sorcerer".to_string();
+        assert_eq!(ac(&sorcerer), 11);
+        sorcerer.class.subclass = Some("draconic".to_string());
+        assert_eq!(ac(&sorcerer), 13 + 1);
+        wear(&mut sorcerer, &catalog.items, "shield");
+        assert_eq!(ac(&sorcerer), 13 + 1 + 2);
+        wear(&mut sorcerer, &catalog.items, "chain-mail");
+        assert_eq!(ac(&sorcerer), 16 + 2);
+
+        let mut monk = character("human", None, 10);
+        monk.class.class = "monk".to_string();
+        assert_eq!(ac(&monk), 10 + 1 + 1);
+        wear(&mut monk, &catalog.items, "shield");
+        assert_eq!(ac(&monk), 10 + 1 + 2);
+
+        let mut barbarian = character("human", None, 10);
+        barbarian.class.class = "barbarian".to_string();
+        wear(&mut barbarian, &catalog.items, "shield");
+        assert_eq!(ac(&barbarian), 10 + 1 + 2 + 2);
     }
 
     #[test]
