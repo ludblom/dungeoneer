@@ -214,9 +214,7 @@ impl App {
     }
 
     pub fn tab_n(&mut self, tab: u8) {
-        if tab <= 3 {
-            self.selected_tab = self.selected_tab.switch_to_tab_n(tab);
-        }
+        self.selected_tab = self.selected_tab.switch_to_tab_n(tab);
     }
 
     pub fn quit(&mut self) {
