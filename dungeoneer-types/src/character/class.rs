@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::ability::{abilities_from_refs, ability_from_ref, Ability};
 use crate::character::skill::Skill;
+use crate::character::spellcasting::SpellChoices;
 use crate::srd::ApiRef;
 use crate::srd::Choice;
 
@@ -115,4 +116,6 @@ pub struct ClassSelection {
     pub ability_score_improvements: Vec<[Ability; 2]>,
     #[serde(default)]
     pub hit_point_rolls: Vec<u32>,
+    #[serde(default)]
+    pub spells: SpellChoices,
 }

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
-use dungeoneer_types::character::class::{ClassSelection, ClassSpellcasting};
+use dungeoneer_types::character::class::{ClassSelection, ClassSpellcasting, LevelSpellcasting};
 use dungeoneer_types::character::spellcasting::ExpendedSlots;
 use dungeoneer_types::character::Character;
 
@@ -85,7 +85,7 @@ impl fmt::Display for SlotError {
 
 impl std::error::Error for SlotError {}
 
-fn casting<'a>(
+pub(crate) fn casting<'a>(
     selection: &ClassSelection,
     classes: &'a ClassCatalog,
 ) -> Option<&'a ClassSpellcasting> {
@@ -96,7 +96,7 @@ fn casting<'a>(
     (selection.level >= spellcasting.level).then_some(spellcasting)
 }
 
-fn is_pact_magic(selection: &ClassSelection) -> bool {
+pub(crate) fn is_pact_magic(selection: &ClassSelection) -> bool {
     PACT_MAGIC_CLASSES.contains(&selection.class.as_str())
 }
 
@@ -125,13 +125,20 @@ pub fn spellcasters(
         .collect()
 }
 
-fn class_slots(selection: &ClassSelection, classes: &ClassCatalog) -> [u32; 9] {
+pub(crate) fn level_spellcasting<'a>(
+    selection: &ClassSelection,
+    classes: &'a ClassCatalog,
+) -> Option<&'a LevelSpellcasting> {
     classes
         .class_levels(&selection.class)
         .into_iter()
         .find(|level| level.level == selection.level)
         .and_then(|level| level.spellcasting.as_ref())
-        .map(|spellcasting| spellcasting.spell_slots())
+}
+
+pub(crate) fn class_slots(selection: &ClassSelection, classes: &ClassCatalog) -> [u32; 9] {
+    level_spellcasting(selection, classes)
+        .map(LevelSpellcasting::spell_slots)
         .unwrap_or_default()
 }
 

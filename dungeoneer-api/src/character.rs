@@ -7,6 +7,7 @@ pub mod race;
 pub mod rest;
 pub mod skill;
 pub mod spellcasting;
+pub mod spells;
 
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::skill::Skill;
@@ -388,6 +389,7 @@ mod tests {
             skill_choices: vec![Skill::Athletics, Skill::Perception],
             ability_score_improvements: Vec::new(),
             hit_point_rolls: Vec::new(),
+            spells: Default::default(),
         }];
         let proficiencies = proficiencies(&fighter, &catalog.classes).unwrap();
         assert_eq!(proficiencies.saving_throws, [Ability::Str, Ability::Con]);

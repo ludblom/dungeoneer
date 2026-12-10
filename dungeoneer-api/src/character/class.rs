@@ -258,6 +258,7 @@ mod tests {
             skill_choices,
             ability_score_improvements: Vec::new(),
             hit_point_rolls: Vec::new(),
+            spells: Default::default(),
         }
     }
 
@@ -331,6 +332,7 @@ mod tests {
                 skill_choices: Vec::new(),
                 ability_score_improvements: Vec::new(),
                 hit_point_rolls: Vec::new(),
+                spells: Default::default(),
             };
             unarmored_defenses(&selection, &classes)
                 .iter()

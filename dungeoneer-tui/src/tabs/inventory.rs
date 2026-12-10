@@ -696,7 +696,7 @@ fn magic_lines(
     lines.push(stat_line("Status", status.to_string()));
 }
 
-fn stat_line(label: &str, value: String) -> Line<'static> {
+pub(crate) fn stat_line(label: &str, value: String) -> Line<'static> {
     Line::from(vec![format!("{label}: ").bold(), Span::from(value)])
 }
 
@@ -709,7 +709,7 @@ pub(crate) fn tab_block(title: &str) -> Block<'static> {
         .title(title.to_string())
 }
 
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
+pub(crate) fn centered(area: Rect, width: u16, height: u16) -> Rect {
     use Constraint::*;
     let [_, middle, _] = Layout::vertical([
         Percentage((100 - height) / 2),

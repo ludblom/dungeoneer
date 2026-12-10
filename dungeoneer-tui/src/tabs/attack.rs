@@ -6,7 +6,7 @@ use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
-use crate::tabs::inventory::tab_block;
+use crate::tabs::inventory::{stat_line, tab_block};
 use crate::tabs::overview::{abbreviation, signed};
 
 const HELP: &str = "j/k move · : command · h/l tabs · q quit";
@@ -235,8 +235,4 @@ fn dice_text(damage: &AttackDamage) -> String {
         (Some(dice), 0) => dice.clone(),
         (Some(dice), bonus) => format!("{dice}{bonus:+}"),
     }
-}
-
-fn stat_line(label: &str, value: String) -> Line<'static> {
-    Line::from(vec![format!("{label}: ").bold(), Span::from(value)])
 }

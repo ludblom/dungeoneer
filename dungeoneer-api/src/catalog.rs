@@ -1,15 +1,18 @@
 mod classes;
 mod items;
 mod races;
+mod spells;
 
 pub use classes::ClassCatalog;
 pub use items::ItemCatalog;
 pub use races::RaceCatalog;
+pub use spells::SpellCatalog;
 
 pub struct Catalog {
     pub classes: ClassCatalog,
     pub items: ItemCatalog,
     pub races: RaceCatalog,
+    pub spells: SpellCatalog,
 }
 
 impl Catalog {
@@ -18,6 +21,7 @@ impl Catalog {
             classes: ClassCatalog::load()?,
             items: ItemCatalog::load()?,
             races: RaceCatalog::load()?,
+            spells: SpellCatalog::load()?,
         })
     }
 }
