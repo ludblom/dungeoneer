@@ -63,10 +63,16 @@ pub struct AbilityBonus {
     pub bonus: i64,
 }
 
+#[derive(Deserialize)]
+struct AbilityRef {
+    index: Ability,
+}
+
 fn ability_from_ref<'de, D: Deserializer<'de>>(d: D) -> Result<Ability, D::Error> {
-    #[derive(Deserialize)]
-    struct AbilityRef {
-        index: Ability,
-    }
     Ok(AbilityRef::deserialize(d)?.index)
+}
+
+pub fn abilities_from_refs<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Ability>, D::Error> {
+    let refs = Vec::<AbilityRef>::deserialize(d)?;
+    Ok(refs.into_iter().map(|r| r.index).collect())
 }

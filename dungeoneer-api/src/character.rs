@@ -1,12 +1,35 @@
 use dungeoneer_types::ability::{Ability, AbilityScores};
 use dungeoneer_types::armor::ArmorCategory;
 use dungeoneer_types::character::Character;
+use dungeoneer_types::skill::Skill;
 
 use crate::abilities::{ability_modifier, add};
 use crate::armor;
-use crate::catalog::{ItemCatalog, RaceCatalog};
+use crate::catalog::{ClassCatalog, ItemCatalog, RaceCatalog};
+use crate::class::{class_skills, selected_class, ClassError};
 use crate::inventory::equipped_armor;
 use crate::race::{racial_ability_bonuses, RaceError};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Proficiencies {
+    pub saving_throws: Vec<Ability>,
+    pub skills: Vec<Skill>,
+}
+
+pub fn proficiencies(
+    character: &Character,
+    classes: &ClassCatalog,
+) -> Result<Proficiencies, ClassError> {
+    let class = selected_class(&character.class, classes)?;
+    Ok(Proficiencies {
+        saving_throws: class.saving_throws.clone(),
+        skills: class_skills(&character.class, classes)?,
+    })
+}
+
+pub fn character_level(character: &Character) -> u32 {
+    character.class.level
+}
 
 pub fn ability_scores(
     character: &Character,
@@ -21,16 +44,18 @@ pub fn armor_class(character: &Character, items: &ItemCatalog, scores: &AbilityS
     armor::armor_class(body, shield, ability_modifier(scores, Ability::Dex))
 }
 
-/// +2 at levels 1–4, +3 at 5–8, +4 at 9–12, +5 at 13–16, +6 at 17–20.
-/// Levels outside 1–20 are treated as the nearest valid level.
 pub fn proficiency_bonus(level: u32) -> i64 {
     2 + (i64::from(level.clamp(1, 20)) - 1) / 4
 }
 
-/// The ability modifier, plus the proficiency bonus if proficient in the save.
-pub fn saving_throw(character: &Character, scores: &AbilityScores, ability: Ability) -> i64 {
-    let bonus = if character.proficiencies.saving_throws.contains(&ability) {
-        proficiency_bonus(character.level)
+pub fn saving_throw(
+    character: &Character,
+    proficiencies: &Proficiencies,
+    scores: &AbilityScores,
+    ability: Ability,
+) -> i64 {
+    let bonus = if proficiencies.saving_throws.contains(&ability) {
+        proficiency_bonus(character_level(character))
     } else {
         0
     };
@@ -65,6 +90,7 @@ mod tests {
     use super::*;
     use crate::catalog::Catalog;
     use crate::inventory::{add_item, set_equipped};
+    use dungeoneer_types::class::ClassSelection;
     use dungeoneer_types::race::RaceSelection;
 
     fn character(race: &str, subrace: Option<&str>, str: i64) -> Character {
@@ -125,11 +151,34 @@ mod tests {
     #[test]
     fn saving_throws_add_proficiency() {
         let mut fighter = character("human", None, 15);
-        fighter.level = 5;
-        fighter.proficiencies.saving_throws = vec![Ability::Str, Ability::Con];
+        fighter.class.level = 5;
+        let proficiencies = Proficiencies {
+            saving_throws: vec![Ability::Str, Ability::Con],
+            ..Default::default()
+        };
         let scores = fighter.base_scores;
-        assert_eq!(saving_throw(&fighter, &scores, Ability::Str), 2 + 3);
-        assert_eq!(saving_throw(&fighter, &scores, Ability::Dex), 1);
+        assert_eq!(
+            saving_throw(&fighter, &proficiencies, &scores, Ability::Str),
+            2 + 3
+        );
+        assert_eq!(
+            saving_throw(&fighter, &proficiencies, &scores, Ability::Dex),
+            1
+        );
+    }
+
+    #[test]
+    fn proficiencies_come_from_the_class() {
+        let catalog = Catalog::load().unwrap();
+        let mut fighter = character("human", None, 15);
+        fighter.class = ClassSelection {
+            class: "fighter".to_string(),
+            level: 1,
+            skill_choices: vec![Skill::Athletics, Skill::Perception],
+        };
+        let proficiencies = proficiencies(&fighter, &catalog.classes).unwrap();
+        assert_eq!(proficiencies.saving_throws, [Ability::Str, Ability::Con]);
+        assert_eq!(proficiencies.skills, [Skill::Athletics, Skill::Perception]);
     }
 
     #[test]
@@ -143,7 +192,6 @@ mod tests {
         let catalog = Catalog::load().unwrap();
         let items = &catalog.items;
 
-        // Chain mail needs STR 13.
         let mut weak_human = character("human", None, 10);
         let scores = weak_human.base_scores;
         assert_eq!(

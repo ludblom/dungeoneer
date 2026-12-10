@@ -3,7 +3,7 @@ use dungeoneer_types::character::Character;
 use dungeoneer_types::skill::Skill;
 
 use crate::abilities::ability_modifier;
-use crate::character::proficiency_bonus;
+use crate::character::{character_level, proficiency_bonus, Proficiencies};
 
 pub fn skill_ability(skill: Skill) -> Ability {
     match skill {
@@ -23,19 +23,27 @@ pub fn skill_ability(skill: Skill) -> Ability {
     }
 }
 
-/// The ability modifier, plus the proficiency bonus if proficient in the skill.
-pub fn skill_modifier(character: &Character, scores: &AbilityScores, skill: Skill) -> i64 {
-    let bonus = if character.proficiencies.skills.contains(&skill) {
-        proficiency_bonus(character.level)
+pub fn skill_modifier(
+    character: &Character,
+    proficiencies: &Proficiencies,
+    scores: &AbilityScores,
+    skill: Skill,
+) -> i64 {
+    let bonus = if proficiencies.skills.contains(&skill) {
+        proficiency_bonus(character_level(character))
     } else {
         0
     };
     ability_modifier(scores, skill_ability(skill)) + bonus
 }
 
-/// Passive score, e.g. passive Perception: 10 + the skill modifier.
-pub fn passive_score(character: &Character, scores: &AbilityScores, skill: Skill) -> i64 {
-    10 + skill_modifier(character, scores, skill)
+pub fn passive_score(
+    character: &Character,
+    proficiencies: &Proficiencies,
+    scores: &AbilityScores,
+    skill: Skill,
+) -> i64 {
+    10 + skill_modifier(character, proficiencies, scores, skill)
 }
 
 #[cfg(test)]
@@ -72,36 +80,42 @@ mod tests {
         }
     }
 
-    /// Level 1 (proficiency bonus +2), proficient in Athletics and Perception.
     fn character() -> Character {
-        let mut character = Character {
-            level: 1,
-            ..Default::default()
-        };
-        character.proficiencies.skills = vec![Skill::Athletics, Skill::Perception];
+        let mut character = Character::default();
+        character.class.level = 1;
         character
+    }
+
+    fn proficiencies() -> Proficiencies {
+        Proficiencies {
+            skills: vec![Skill::Athletics, Skill::Perception],
+            ..Default::default()
+        }
     }
 
     #[test]
     fn modifiers_follow_the_ability() {
-        let c = character();
-        assert_eq!(skill_modifier(&c, &scores(), Skill::Arcana), -1);
-        assert_eq!(skill_modifier(&c, &scores(), Skill::Persuasion), 0);
+        let (c, p) = (character(), proficiencies());
+        assert_eq!(skill_modifier(&c, &p, &scores(), Skill::Arcana), -1);
+        assert_eq!(skill_modifier(&c, &p, &scores(), Skill::Persuasion), 0);
     }
 
     #[test]
     fn proficient_skills_add_the_bonus() {
-        let mut c = character();
-        assert_eq!(skill_modifier(&c, &scores(), Skill::Athletics), 2 + 2);
-        c.level = 5;
-        assert_eq!(skill_modifier(&c, &scores(), Skill::Athletics), 2 + 3);
+        let (mut c, p) = (character(), proficiencies());
+        assert_eq!(skill_modifier(&c, &p, &scores(), Skill::Athletics), 2 + 2);
+        c.class.level = 5;
+        assert_eq!(skill_modifier(&c, &p, &scores(), Skill::Athletics), 2 + 3);
     }
 
     #[test]
     fn passive_scores() {
-        let c = character();
-        assert_eq!(passive_score(&c, &scores(), Skill::Perception), 10 + 1 + 2);
-        assert_eq!(passive_score(&c, &scores(), Skill::Investigation), 9);
-        assert_eq!(passive_score(&c, &scores(), Skill::Insight), 11);
+        let (c, p) = (character(), proficiencies());
+        assert_eq!(
+            passive_score(&c, &p, &scores(), Skill::Perception),
+            10 + 1 + 2
+        );
+        assert_eq!(passive_score(&c, &p, &scores(), Skill::Investigation), 9);
+        assert_eq!(passive_score(&c, &p, &scores(), Skill::Insight), 11);
     }
 }

@@ -1,8 +1,10 @@
 use dungeoneer_api::abilities::ability_modifier;
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::{
-    ability_scores, armor_class, initiative, proficiency_bonus, saving_throw, walking_speed,
+    ability_scores, armor_class, character_level, initiative, proficiencies, proficiency_bonus,
+    saving_throw, walking_speed, Proficiencies,
 };
+use dungeoneer_api::class::{class_name, ClassError};
 use dungeoneer_api::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::skills::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_types::ability::{Ability, AbilityScores};
@@ -11,22 +13,24 @@ use dungeoneer_types::defense::Defense;
 use dungeoneer_types::skill::Skill;
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
-/// Shown where a value needs data the character doesn't have yet
-/// (e.g. proficiency bonus and HP need a class and level).
 const MISSING: &str = "—";
-/// Markers for proficient / not proficient saves and skills.
 const PROFICIENT: &str = "●";
 const NOT_PROFICIENT: &str = "○";
 
-/// The Overview tab. It only reads the character; all numbers come from
-/// `dungeoneer-api`.
 pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
     use Constraint::*;
 
-    // If the race is unknown (e.g. homebrew), show the base scores.
     let scores = ability_scores(character, &catalog.races);
     let race_known = scores.is_ok();
     let scores = scores.unwrap_or(character.base_scores);
+
+    let proficiencies = proficiencies(character, &catalog.classes);
+    let class_problem = match &proficiencies {
+        Ok(_) => None,
+        Err(ClassError::UnknownClass(_)) => Some("unknown class"),
+        Err(_) => Some("invalid class choices"),
+    };
+    let proficiencies = proficiencies.unwrap_or_default();
 
     let [top, bottom] = Layout::vertical([Length(5), Min(0)]).areas(area);
     let [abilities_area, combat_area] = Layout::horizontal([Min(0), Length(38)]).areas(top);
@@ -35,20 +39,31 @@ pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Chara
     let [senses_area, defenses_area] = Layout::vertical([Length(6), Min(0)]).areas(right_area);
 
     let mut title = format!(
-        " {} · {} · Level {} ",
+        " {} · {} · {} {} ",
         character.name,
         race_name(&character.race, &catalog.races),
-        character.level
+        class_name(&character.class, &catalog.classes),
+        character_level(character)
     );
     if !race_known {
         title.push_str("(unknown race, no racial bonuses) ");
     }
+    if let Some(problem) = class_problem {
+        title.push_str(&format!("({problem}, no proficiencies) "));
+    }
 
     render_abilities(abilities_area, buf, &title, &scores);
     render_combat(combat_area, buf, catalog, character, &scores);
-    render_saves(saves_area, buf, character, &scores);
-    render_skills(skills_area, buf, character, &scores);
-    render_senses(senses_area, buf, catalog, character, &scores);
+    render_saves(saves_area, buf, character, &proficiencies, &scores);
+    render_skills(skills_area, buf, character, &proficiencies, &scores);
+    render_senses(
+        senses_area,
+        buf,
+        catalog,
+        character,
+        &proficiencies,
+        &scores,
+    );
     render_defenses(defenses_area, buf, catalog, character);
 }
 
@@ -87,7 +102,7 @@ fn render_combat(
             "AC",
             ac.to_string(),
             "Prof. bonus",
-            signed(proficiency_bonus(character.level)),
+            signed(proficiency_bonus(character_level(character))),
         ),
         stat_row(
             "HP",
@@ -109,8 +124,14 @@ fn render_combat(
     Widget::render(table, area, buf);
 }
 
-fn render_saves(area: Rect, buf: &mut Buffer, character: &Character, scores: &AbilityScores) {
-    let saves = &character.proficiencies.saving_throws;
+fn render_saves(
+    area: Rect,
+    buf: &mut Buffer,
+    character: &Character,
+    proficiencies: &Proficiencies,
+    scores: &AbilityScores,
+) {
+    let saves = &proficiencies.saving_throws;
     // Two columns: STR/DEX/CON on the left, INT/WIS/CHA on the right.
     let rows = (0..3).map(|i| {
         let left = Ability::ALL[i];
@@ -121,13 +142,18 @@ fn render_saves(area: Rect, buf: &mut Buffer, character: &Character, scores: &Ab
                 marker(saves.contains(&left)),
                 abbreviation(left)
             )),
-            right_aligned(signed(saving_throw(character, scores, left))),
+            right_aligned(signed(saving_throw(character, proficiencies, scores, left))),
             Cell::from(format!(
                 "{} {}",
                 marker(saves.contains(&right)),
                 abbreviation(right)
             )),
-            right_aligned(signed(saving_throw(character, scores, right))),
+            right_aligned(signed(saving_throw(
+                character,
+                proficiencies,
+                scores,
+                right,
+            ))),
         ])
     });
     let widths = [
@@ -142,14 +168,25 @@ fn render_saves(area: Rect, buf: &mut Buffer, character: &Character, scores: &Ab
     Widget::render(table, area, buf);
 }
 
-fn render_skills(area: Rect, buf: &mut Buffer, character: &Character, scores: &AbilityScores) {
-    let skills = &character.proficiencies.skills;
+fn render_skills(
+    area: Rect,
+    buf: &mut Buffer,
+    character: &Character,
+    proficiencies: &Proficiencies,
+    scores: &AbilityScores,
+) {
+    let skills = &proficiencies.skills;
     let rows = Skill::ALL.into_iter().map(|skill| {
         Row::new([
             Cell::from(marker(skills.contains(&skill))),
             Cell::from(skill.name()),
             Cell::from(abbreviation(skill_ability(skill))).fg(tailwind::SLATE.c400),
-            right_aligned(signed(skill_modifier(character, scores, skill))),
+            right_aligned(signed(skill_modifier(
+                character,
+                proficiencies,
+                scores,
+                skill,
+            ))),
         ])
     });
     let widths = [
@@ -169,12 +206,13 @@ fn render_senses(
     buf: &mut Buffer,
     catalog: &Catalog,
     character: &Character,
+    proficiencies: &Proficiencies,
     scores: &AbilityScores,
 ) {
     let passive = |label: &'static str, skill: Skill| {
         Row::new([
             Cell::from(label),
-            right_aligned(passive_score(character, scores, skill).to_string()),
+            right_aligned(passive_score(character, proficiencies, scores, skill).to_string()),
         ])
     };
     let darkvision = darkvision(&character.race, &catalog.races)

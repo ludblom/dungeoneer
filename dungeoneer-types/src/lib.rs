@@ -2,6 +2,7 @@ pub mod ability;
 pub mod armor;
 pub mod character;
 pub mod choice;
+pub mod class;
 pub mod defense;
 pub mod general;
 pub mod inventory;
