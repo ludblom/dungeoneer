@@ -1,8 +1,8 @@
 use std::fmt;
 
-use dungeoneer_types::armor::{ArmorCategory, ArmorStats};
-use dungeoneer_types::inventory::{Inventory, InventoryEntry};
-use dungeoneer_types::item::{Item, ItemKind};
+use dungeoneer_types::character::inventory::{Inventory, InventoryEntry};
+use dungeoneer_types::equipment::armor::{ArmorCategory, ArmorStats};
+use dungeoneer_types::equipment::item::{Item, ItemKind};
 
 use crate::catalog::ItemCatalog;
 

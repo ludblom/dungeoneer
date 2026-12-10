@@ -1,7 +1,9 @@
-use crate::armor::ArmorStats;
-use crate::general::ItemBase;
-use crate::magic_items::MagicItemStats;
-use crate::weapons::WeaponStats;
+use serde::{Deserialize, Serialize};
+
+use crate::character::money::CoinUnit;
+use crate::equipment::armor::ArmorStats;
+use crate::equipment::magic_items::MagicItemStats;
+use crate::equipment::weapons::WeaponStats;
 
 #[derive(Debug, Clone)]
 pub struct Item {
@@ -39,4 +41,22 @@ impl Item {
             _ => None,
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ItemBase {
+    pub index: String,
+    pub name: String,
+    #[serde(default)]
+    pub cost: Option<Cost>,
+    #[serde(default)]
+    pub weight: Option<f32>,
+    #[serde(default)]
+    pub desc: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Cost {
+    pub quantity: i64,
+    pub unit: CoinUnit,
 }

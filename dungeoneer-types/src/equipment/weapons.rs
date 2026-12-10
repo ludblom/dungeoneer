@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::general::ApiRef;
+use crate::srd::ApiRef;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WeaponStats {

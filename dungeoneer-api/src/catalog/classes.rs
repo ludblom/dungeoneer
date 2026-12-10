@@ -1,4 +1,4 @@
-use dungeoneer_types::class::Class;
+use dungeoneer_types::character::class::Class;
 use std::collections::HashMap;
 
 const CLASSES_JSON: &str = include_str!("../../data/5e-SRD-Classes.json");
@@ -33,8 +33,8 @@ impl ClassCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dungeoneer_types::ability::Ability;
-    use dungeoneer_types::class::ProficiencyOption;
+    use dungeoneer_types::character::ability::Ability;
+    use dungeoneer_types::character::class::ProficiencyOption;
 
     const TEST_JSON: &str = r#"[
         {

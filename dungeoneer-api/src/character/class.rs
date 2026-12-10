@@ -1,8 +1,8 @@
 use serde::de::value::{Error, StrDeserializer};
 use serde::Deserialize;
 
-use dungeoneer_types::class::{Class, ClassSelection, ProficiencyOption};
-use dungeoneer_types::skill::Skill;
+use dungeoneer_types::character::class::{Class, ClassSelection, ProficiencyOption};
+use dungeoneer_types::character::skill::Skill;
 
 use crate::catalog::ClassCatalog;
 
@@ -14,7 +14,6 @@ pub enum ClassError {
     DuplicateChoice(Skill),
 }
 
-/// The class from the catalog, or `UnknownClass` (e.g. homebrew).
 pub fn selected_class<'a>(
     selection: &ClassSelection,
     classes: &'a ClassCatalog,
@@ -24,7 +23,6 @@ pub fn selected_class<'a>(
         .ok_or_else(|| ClassError::UnknownClass(selection.class.clone()))
 }
 
-/// The class name, or the index if the class is unknown.
 pub fn class_name(selection: &ClassSelection, classes: &ClassCatalog) -> String {
     classes
         .class(&selection.class)
@@ -32,8 +30,6 @@ pub fn class_name(selection: &ClassSelection, classes: &ClassCatalog) -> String 
         .unwrap_or_else(|| selection.class.clone())
 }
 
-/// The chosen class skills, checked against the class's skill list:
-/// the right number, no duplicates, only skills from the list.
 pub fn class_skills(
     selection: &ClassSelection,
     classes: &ClassCatalog,

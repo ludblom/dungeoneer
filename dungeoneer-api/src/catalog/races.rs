@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use dungeoneer_types::race::{Race, Subrace, Trait};
+use dungeoneer_types::character::race::{Race, Subrace, Trait};
 
 const RACES_JSON: &str = include_str!("../../data/5e-SRD-Races.json");
 const SUBRACES_JSON: &str = include_str!("../../data/5e-SRD-Subraces.json");
@@ -65,8 +65,8 @@ impl RaceCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dungeoneer_types::ability::Ability;
-    use dungeoneer_types::race::Size;
+    use dungeoneer_types::character::ability::Ability;
+    use dungeoneer_types::character::race::Size;
 
     const TEST_JSON_RACES: &str = r#"[
         {

@@ -99,8 +99,8 @@ pub fn list_characters(dir: &Path) -> Result<Vec<CharacterFile>, SaveError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dungeoneer_types::inventory::InventoryEntry;
-    use dungeoneer_types::race::RaceSelection;
+    use dungeoneer_types::character::inventory::InventoryEntry;
+    use dungeoneer_types::character::race::RaceSelection;
 
     fn hill_dwarf() -> Character {
         let mut character = Character {

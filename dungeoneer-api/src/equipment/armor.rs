@@ -1,4 +1,4 @@
-use dungeoneer_types::armor::ArmorStats;
+use dungeoneer_types::equipment::armor::ArmorStats;
 
 // TODO: Need to be fixed for special features, ex Draconic Resiliance
 pub fn armor_class(body: Option<&ArmorStats>, shield: Option<&ArmorStats>, dex_mod: i64) -> i64 {

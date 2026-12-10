@@ -1,8 +1,8 @@
-use dungeoneer_types::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
-use dungeoneer_types::skill::Skill;
 
-use crate::abilities::ability_modifier;
+use crate::character::ability::ability_modifier;
 use crate::character::{character_level, proficiency_bonus, Proficiencies};
 
 pub fn skill_ability(skill: Skill) -> Ability {

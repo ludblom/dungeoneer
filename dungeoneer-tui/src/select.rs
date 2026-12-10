@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use color_eyre::Result;
 use dungeoneer_api::catalog::RaceCatalog;
-use dungeoneer_api::race::race_name;
+use dungeoneer_api::character::race::race_name;
 use dungeoneer_api::save::CharacterFile;
 use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};

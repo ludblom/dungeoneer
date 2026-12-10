@@ -1,6 +1,6 @@
-use dungeoneer_types::ability::{Ability, AbilityBonus, AbilityScores};
-use dungeoneer_types::defense::Defense;
-use dungeoneer_types::race::{RaceSelection, Trait};
+use dungeoneer_types::character::ability::{Ability, AbilityBonus, AbilityScores};
+use dungeoneer_types::character::defense::Defense;
+use dungeoneer_types::character::race::{RaceSelection, Trait};
 
 use crate::catalog::RaceCatalog;
 
@@ -145,7 +145,7 @@ fn add_bonuses(scores: &mut AbilityScores, bonuses: &[AbilityBonus]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abilities::{ability_modifier, add};
+    use crate::character::ability::{ability_modifier, add};
 
     fn catalog() -> RaceCatalog {
         RaceCatalog::load().unwrap()

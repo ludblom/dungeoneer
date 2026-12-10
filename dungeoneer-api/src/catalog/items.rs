@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use dungeoneer_types::general::ItemBase;
-use dungeoneer_types::item::{Item, ItemKind};
-use dungeoneer_types::magic_items::MagicItemStats;
+use dungeoneer_types::equipment::item::ItemBase;
+use dungeoneer_types::equipment::item::{Item, ItemKind};
+use dungeoneer_types::equipment::magic_items::MagicItemStats;
 
 const EQUIPMENT_JSON: &str = include_str!("../../data/5e-SRD-Equipment.json");
 const MAGIC_ITEMS_JSON: &str = include_str!("../../data/5e-SRD-Magic-Items.json");
@@ -77,9 +77,9 @@ impl ItemCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::is_equippable;
-    use dungeoneer_types::magic_items::RarityLevel;
-    use dungeoneer_types::weapons::WeaponCategory;
+    use crate::character::inventory::is_equippable;
+    use dungeoneer_types::equipment::magic_items::RarityLevel;
+    use dungeoneer_types::equipment::weapons::WeaponCategory;
 
     const TEST_JSON_EQUIPMENT: &str = r#"[
         {

@@ -1,13 +1,4 @@
-pub mod ability;
-pub mod armor;
 pub mod character;
-pub mod choice;
-pub mod class;
-pub mod defense;
-pub mod general;
-pub mod inventory;
-pub mod item;
-pub mod magic_items;
-pub mod race;
-pub mod skill;
-pub mod weapons;
+pub mod dice;
+pub mod equipment;
+pub mod srd;

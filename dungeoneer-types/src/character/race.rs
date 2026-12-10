@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ability::{Ability, AbilityBonus};
-use crate::choice::{Choice, ReferenceOption};
-use crate::general::ApiRef;
+use crate::character::ability::{Ability, AbilityBonus};
+use crate::srd::ApiRef;
+use crate::srd::{Choice, ReferenceOption};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Race {

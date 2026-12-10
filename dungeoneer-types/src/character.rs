@@ -1,10 +1,18 @@
+pub mod ability;
+pub mod class;
+pub mod defense;
+pub mod inventory;
+pub mod money;
+pub mod race;
+pub mod skill;
+
 use serde::{Deserialize, Serialize};
 
-use crate::ability::AbilityScores;
-use crate::class::ClassSelection;
-use crate::general::Wallet;
-use crate::inventory::Inventory;
-use crate::race::RaceSelection;
+use crate::character::ability::AbilityScores;
+use crate::character::class::ClassSelection;
+use crate::character::inventory::Inventory;
+use crate::character::money::Wallet;
+use crate::character::race::RaceSelection;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Character {

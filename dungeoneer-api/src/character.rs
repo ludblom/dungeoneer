@@ -1,14 +1,20 @@
-use dungeoneer_types::ability::{Ability, AbilityScores};
-use dungeoneer_types::armor::ArmorCategory;
-use dungeoneer_types::character::Character;
-use dungeoneer_types::skill::Skill;
+pub mod ability;
+pub mod class;
+pub mod inventory;
+pub mod race;
+pub mod skill;
 
-use crate::abilities::{ability_modifier, add};
-use crate::armor;
+use dungeoneer_types::character::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::skill::Skill;
+use dungeoneer_types::character::Character;
+use dungeoneer_types::equipment::armor::ArmorCategory;
+
 use crate::catalog::{ClassCatalog, ItemCatalog, RaceCatalog};
-use crate::class::{class_skills, selected_class, ClassError};
-use crate::inventory::equipped_armor;
-use crate::race::{racial_ability_bonuses, RaceError};
+use crate::character::ability::{ability_modifier, add};
+use crate::character::class::{class_skills, selected_class, ClassError};
+use crate::character::inventory::equipped_armor;
+use crate::character::race::{racial_ability_bonuses, RaceError};
+use crate::equipment::armor;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Proficiencies {
@@ -89,9 +95,9 @@ pub fn walking_speed(
 mod tests {
     use super::*;
     use crate::catalog::Catalog;
-    use crate::inventory::{add_item, set_equipped};
-    use dungeoneer_types::class::ClassSelection;
-    use dungeoneer_types::race::RaceSelection;
+    use crate::character::inventory::{add_item, set_equipped};
+    use dungeoneer_types::character::class::ClassSelection;
+    use dungeoneer_types::character::race::RaceSelection;
 
     fn character(race: &str, subrace: Option<&str>, str: i64) -> Character {
         let mut character = Character {

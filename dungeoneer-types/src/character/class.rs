@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ability::{abilities_from_refs, Ability};
-use crate::choice::Choice;
-use crate::general::ApiRef;
-use crate::skill::Skill;
+use crate::character::ability::{abilities_from_refs, Ability};
+use crate::character::skill::Skill;
+use crate::srd::ApiRef;
+use crate::srd::Choice;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Class {

@@ -1,16 +1,16 @@
-use dungeoneer_api::abilities::ability_modifier;
 use dungeoneer_api::catalog::Catalog;
+use dungeoneer_api::character::ability::ability_modifier;
+use dungeoneer_api::character::class::{class_name, ClassError};
+use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
+use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_api::character::{
     ability_scores, armor_class, character_level, initiative, proficiencies, proficiency_bonus,
     saving_throw, walking_speed, Proficiencies,
 };
-use dungeoneer_api::class::{class_name, ClassError};
-use dungeoneer_api::race::{darkvision, race_name, racial_defenses};
-use dungeoneer_api::skills::{passive_score, skill_ability, skill_modifier};
-use dungeoneer_types::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::defense::Defense;
+use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
-use dungeoneer_types::defense::Defense;
-use dungeoneer_types::skill::Skill;
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 const MISSING: &str = "—";

@@ -1,4 +1,4 @@
-use dungeoneer_types::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::ability::{Ability, AbilityScores};
 
 pub fn modifier(score: i64) -> i64 {
     (score - 10).div_euclid(2)

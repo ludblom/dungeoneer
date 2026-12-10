@@ -1,4 +1,4 @@
-use dungeoneer_types::general::{AbilityRoll, Dices};
+use dungeoneer_types::dice::{AbilityRoll, Dices};
 
 pub fn roll_dices(dices: Dices) -> i64 {
     let d_four = match dices.d_four {
@@ -87,7 +87,7 @@ pub fn ability_roll() -> AbilityRoll {
 
 #[cfg(test)]
 mod tests {
-    use dungeoneer_types::general::AbilityRoll;
+    use dungeoneer_types::dice::AbilityRoll;
 
     use super::ability_roll;
 
