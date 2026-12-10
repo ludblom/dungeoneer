@@ -49,6 +49,7 @@ pub fn passive_score(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dungeoneer_types::character::class::ClassSelection;
 
     fn scores() -> AbilityScores {
         AbilityScores {
@@ -82,7 +83,10 @@ mod tests {
 
     fn character() -> Character {
         let mut character = Character::default();
-        character.class.level = 1;
+        character.classes.push(ClassSelection {
+            level: 1,
+            ..Default::default()
+        });
         character
     }
 
@@ -104,7 +108,7 @@ mod tests {
     fn proficient_skills_add_the_bonus() {
         let (mut c, p) = (character(), proficiencies());
         assert_eq!(skill_modifier(&c, &p, &scores(), Skill::Athletics), 2 + 2);
-        c.class.level = 5;
+        c.classes[0].level = 5;
         assert_eq!(skill_modifier(&c, &p, &scores(), Skill::Athletics), 2 + 3);
     }
 

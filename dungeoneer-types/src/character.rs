@@ -20,7 +20,7 @@ use crate::character::race::RaceSelection;
 pub struct Character {
     pub name: String,
     pub race: RaceSelection,
-    pub class: ClassSelection,
+    pub classes: Vec<ClassSelection>,
     #[serde(default)]
     pub hit_points: HitPoints,
     pub base_scores: AbilityScores,

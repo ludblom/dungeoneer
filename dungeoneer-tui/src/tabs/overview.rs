@@ -190,6 +190,8 @@ fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character
     let proficiencies = proficiencies(character, &catalog.classes);
     let class_problem = match &proficiencies {
         Ok(_) => None,
+        Err(ClassError::NoClass) => Some("no class"),
+        Err(ClassError::DuplicateClass(_)) => Some("same class twice"),
         Err(ClassError::UnknownClass(_)) => Some("unknown class"),
         Err(_) => Some("invalid class choices"),
     };
@@ -201,15 +203,29 @@ fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character
         Layout::horizontal([Length(26), Length(36), Min(0)]).areas(bottom);
     let [senses_area, defenses_area] = Layout::vertical([Length(6), Min(0)]).areas(right_area);
 
+    let class_names: Vec<String> = character
+        .classes
+        .iter()
+        .map(|selection| {
+            let mut name = format!(
+                "{} {}",
+                class_name(selection, &catalog.classes),
+                selection.level
+            );
+            if let Some(subclass) = subclass_name(selection, &catalog.classes) {
+                name.push_str(&format!(" ({subclass})"));
+            }
+            name
+        })
+        .collect();
     let mut title = format!(
-        " {} · {} · {} {} ",
+        " {} · {} · {} ",
         character.name,
         race_name(&character.race, &catalog.races),
-        class_name(&character.class, &catalog.classes),
-        character_level(character)
+        class_names.join(" / "),
     );
-    if let Some(subclass) = subclass_name(&character.class, &catalog.classes) {
-        title.push_str(&format!("({subclass}) "));
+    if character.classes.len() > 1 {
+        title.push_str(&format!("· Level {} ", character_level(character)));
     }
     if let Some(problem) = score_problem {
         title.push_str(&format!("({problem}, showing base scores) "));
@@ -217,7 +233,11 @@ fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character
     if let Some(problem) = class_problem {
         title.push_str(&format!("({problem}, no proficiencies) "));
     }
-    if selected_subclass(&character.class, &catalog.classes).is_err() {
+    if character
+        .classes
+        .iter()
+        .any(|selection| selected_subclass(selection, &catalog.classes).is_err())
+    {
         title.push_str("(invalid subclass) ");
     }
 

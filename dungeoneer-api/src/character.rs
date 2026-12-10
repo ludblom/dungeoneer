@@ -13,7 +13,8 @@ use dungeoneer_types::equipment::armor::ArmorCategory;
 use crate::catalog::{ClassCatalog, ItemCatalog, RaceCatalog};
 use crate::character::ability::{ability_modifier, add};
 use crate::character::class::{
-    class_improvements, class_skills, selected_class, unarmored_defenses, ClassError,
+    class_improvements, class_selections, class_skills, selected_class, starting_class,
+    unarmored_defenses, ClassError,
 };
 use crate::character::inventory::equipped_armor;
 use crate::character::race::{racial_ability_bonuses, RaceError};
@@ -30,15 +31,24 @@ pub fn proficiencies(
     character: &Character,
     classes: &ClassCatalog,
 ) -> Result<Proficiencies, ClassError> {
-    let class = selected_class(&character.class, classes)?;
+    let starting = starting_class(character)?;
+    let mut skills: Vec<Skill> = Vec::new();
+    for (i, selection) in class_selections(character)?.iter().enumerate() {
+        for skill in class_skills(selection, classes, i == 0)? {
+            if skills.contains(&skill) {
+                return Err(ClassError::DuplicateChoice(skill));
+            }
+            skills.push(skill);
+        }
+    }
     Ok(Proficiencies {
-        saving_throws: class.saving_throws.clone(),
-        skills: class_skills(&character.class, classes)?,
+        saving_throws: selected_class(starting, classes)?.saving_throws.clone(),
+        skills,
     })
 }
 
 pub fn character_level(character: &Character) -> u32 {
-    character.class.level
+    character.classes.iter().map(|c| c.level).sum()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +67,11 @@ pub fn ability_scores(
 ) -> Result<AbilityScores, ScoreError> {
     let bonuses = racial_ability_bonuses(&character.race, races).map_err(ScoreError::Race)?;
     let mut scores = add(&character.base_scores, &bonuses);
-    let improvements = class_improvements(&character.class, classes).map_err(ScoreError::Class)?;
+    let mut improvements: Vec<[Ability; 2]> = Vec::new();
+    for selection in &character.classes {
+        improvements
+            .extend_from_slice(class_improvements(selection, classes).map_err(ScoreError::Class)?);
+    }
     for &ability in improvements.iter().flatten() {
         let score = scores.get_mut(ability);
         if *score >= MAX_IMPROVED_SCORE {
@@ -77,7 +91,11 @@ pub fn armor_class(
     let (body, shield) = equipped_armor(&character.inventory, items);
     let mut ac = armor::armor_class(body, shield, ability_modifier(scores, Ability::Dex));
     if body.is_none() {
-        let mut defenses = unarmored_defenses(&character.class, classes);
+        let mut defenses: Vec<_> = character
+            .classes
+            .iter()
+            .flat_map(|selection| unarmored_defenses(selection, classes))
+            .collect();
         defenses.extend(item_unarmored_defenses(&character.inventory, items));
         ac = defenses
             .iter()
@@ -145,6 +163,7 @@ mod tests {
                 subrace: subrace.map(str::to_string),
                 ..Default::default()
             },
+            classes: vec![ClassSelection::default()],
             ..Default::default()
         };
         character.base_scores = AbilityScores {
@@ -181,9 +200,9 @@ mod tests {
     fn improvements_add_to_the_scores() {
         let catalog = Catalog::load().unwrap();
         let mut thorin = character("dwarf", Some("hill-dwarf"), 15);
-        thorin.class.class = "fighter".to_string();
-        thorin.class.level = 6;
-        thorin.class.ability_score_improvements =
+        thorin.classes[0].class = "fighter".to_string();
+        thorin.classes[0].level = 6;
+        thorin.classes[0].ability_score_improvements =
             vec![[Ability::Str, Ability::Str], [Ability::Con, Ability::Dex]];
         let scores = ability_scores(&thorin, &catalog.races, &catalog.classes).unwrap();
         assert_eq!(scores.str, 17);
@@ -195,9 +214,9 @@ mod tests {
     fn improvements_stop_at_twenty() {
         let catalog = Catalog::load().unwrap();
         let mut thorin = character("dwarf", Some("hill-dwarf"), 19);
-        thorin.class.class = "fighter".to_string();
-        thorin.class.level = 4;
-        thorin.class.ability_score_improvements = vec![[Ability::Str, Ability::Str]];
+        thorin.classes[0].class = "fighter".to_string();
+        thorin.classes[0].level = 4;
+        thorin.classes[0].ability_score_improvements = vec![[Ability::Str, Ability::Str]];
         assert_eq!(
             ability_scores(&thorin, &catalog.races, &catalog.classes),
             Err(ScoreError::AboveMaximum(Ability::Str))
@@ -208,9 +227,9 @@ mod tests {
     fn too_many_improvements_for_the_level() {
         let catalog = Catalog::load().unwrap();
         let mut thorin = character("dwarf", Some("hill-dwarf"), 15);
-        thorin.class.class = "fighter".to_string();
-        thorin.class.level = 3;
-        thorin.class.ability_score_improvements = vec![[Ability::Str, Ability::Str]];
+        thorin.classes[0].class = "fighter".to_string();
+        thorin.classes[0].level = 3;
+        thorin.classes[0].ability_score_improvements = vec![[Ability::Str, Ability::Str]];
         assert_eq!(
             ability_scores(&thorin, &catalog.races, &catalog.classes),
             Err(ScoreError::Class(ClassError::TooManyImprovements {
@@ -242,9 +261,9 @@ mod tests {
     fn attuned_items_add_to_ac_and_saves() {
         let catalog = Catalog::load().unwrap();
         let mut sorcerer = character("human", None, 10);
-        sorcerer.class.class = "sorcerer".to_string();
-        sorcerer.class.subclass = Some("draconic".to_string());
-        sorcerer.class.level = 1;
+        sorcerer.classes[0].class = "sorcerer".to_string();
+        sorcerer.classes[0].subclass = Some("draconic".to_string());
+        sorcerer.classes[0].level = 1;
         let scores = sorcerer.base_scores;
         let proficiencies = Proficiencies::default();
         let ac = |c: &Character| armor_class(c, &catalog.items, &catalog.classes, &scores);
@@ -268,8 +287,8 @@ mod tests {
     fn robe_of_the_archmagi_is_unarmored_defense() {
         let catalog = Catalog::load().unwrap();
         let mut wizard = character("human", None, 10);
-        wizard.class.class = "wizard".to_string();
-        wizard.class.level = 1;
+        wizard.classes[0].class = "wizard".to_string();
+        wizard.classes[0].level = 1;
         wear(&mut wizard, &catalog.items, "robe-of-the-archmagi");
         set_attuned(
             &mut wizard.inventory,
@@ -293,10 +312,10 @@ mod tests {
         let ac = |c: &Character| armor_class(c, &catalog.items, &catalog.classes, &c.base_scores);
 
         let mut sorcerer = character("human", None, 10);
-        sorcerer.class.class = "sorcerer".to_string();
-        sorcerer.class.level = 1;
+        sorcerer.classes[0].class = "sorcerer".to_string();
+        sorcerer.classes[0].level = 1;
         assert_eq!(ac(&sorcerer), 11);
-        sorcerer.class.subclass = Some("draconic".to_string());
+        sorcerer.classes[0].subclass = Some("draconic".to_string());
         assert_eq!(ac(&sorcerer), 13 + 1);
         wear(&mut sorcerer, &catalog.items, "shield");
         assert_eq!(ac(&sorcerer), 13 + 1 + 2);
@@ -304,13 +323,13 @@ mod tests {
         assert_eq!(ac(&sorcerer), 16 + 2);
 
         let mut monk = character("human", None, 10);
-        monk.class.class = "monk".to_string();
+        monk.classes[0].class = "monk".to_string();
         assert_eq!(ac(&monk), 10 + 1 + 1);
         wear(&mut monk, &catalog.items, "shield");
         assert_eq!(ac(&monk), 10 + 1 + 2);
 
         let mut barbarian = character("human", None, 10);
-        barbarian.class.class = "barbarian".to_string();
+        barbarian.classes[0].class = "barbarian".to_string();
         wear(&mut barbarian, &catalog.items, "shield");
         assert_eq!(ac(&barbarian), 10 + 1 + 2 + 2);
     }
@@ -327,7 +346,7 @@ mod tests {
     fn saving_throws_add_proficiency() {
         let catalog = Catalog::load().unwrap();
         let mut fighter = character("human", None, 15);
-        fighter.class.level = 5;
+        fighter.classes[0].level = 5;
         let proficiencies = Proficiencies {
             saving_throws: vec![Ability::Str, Ability::Con],
             ..Default::default()
@@ -359,17 +378,116 @@ mod tests {
     fn proficiencies_come_from_the_class() {
         let catalog = Catalog::load().unwrap();
         let mut fighter = character("human", None, 15);
-        fighter.class = ClassSelection {
+        fighter.classes = vec![ClassSelection {
             class: "fighter".to_string(),
             subclass: None,
             level: 1,
             skill_choices: vec![Skill::Athletics, Skill::Perception],
             ability_score_improvements: Vec::new(),
             hit_point_rolls: Vec::new(),
-        };
+        }];
         let proficiencies = proficiencies(&fighter, &catalog.classes).unwrap();
         assert_eq!(proficiencies.saving_throws, [Ability::Str, Ability::Con]);
         assert_eq!(proficiencies.skills, [Skill::Athletics, Skill::Perception]);
+    }
+
+    #[test]
+    fn multiclass_proficiencies() {
+        let catalog = Catalog::load().unwrap();
+        let mut rogue = character("human", None, 10);
+        rogue.classes = vec![
+            ClassSelection {
+                class: "rogue".to_string(),
+                level: 3,
+                skill_choices: vec![
+                    Skill::Stealth,
+                    Skill::Acrobatics,
+                    Skill::Deception,
+                    Skill::Perception,
+                ],
+                ..Default::default()
+            },
+            ClassSelection {
+                class: "bard".to_string(),
+                level: 2,
+                skill_choices: vec![Skill::Performance],
+                ..Default::default()
+            },
+        ];
+        let found = proficiencies(&rogue, &catalog.classes).unwrap();
+        assert_eq!(found.saving_throws, [Ability::Dex, Ability::Int]);
+        assert_eq!(found.skills.len(), 5);
+        assert!(found.skills.contains(&Skill::Performance));
+        assert_eq!(character_level(&rogue), 5);
+        assert_eq!(proficiency_bonus(character_level(&rogue)), 3);
+
+        rogue.classes[1].skill_choices = vec![Skill::Stealth];
+        assert_eq!(
+            proficiencies(&rogue, &catalog.classes),
+            Err(ClassError::DuplicateChoice(Skill::Stealth))
+        );
+        rogue.classes[1].skill_choices = vec![Skill::Performance, Skill::History];
+        assert_eq!(
+            proficiencies(&rogue, &catalog.classes),
+            Err(ClassError::WrongNumberOfChoices {
+                expected: 1,
+                got: 2
+            })
+        );
+    }
+
+    #[test]
+    fn improvements_follow_each_class_level() {
+        let catalog = Catalog::load().unwrap();
+        let mut thorin = character("human", None, 15);
+        thorin.classes = vec![
+            ClassSelection {
+                class: "fighter".to_string(),
+                level: 4,
+                ability_score_improvements: vec![[Ability::Str, Ability::Str]],
+                ..Default::default()
+            },
+            ClassSelection {
+                class: "wizard".to_string(),
+                level: 4,
+                ability_score_improvements: vec![[Ability::Int, Ability::Con]],
+                ..Default::default()
+            },
+        ];
+        let scores = ability_scores(&thorin, &catalog.races, &catalog.classes).unwrap();
+        assert_eq!(
+            (scores.str, scores.int, scores.con),
+            (15 + 1 + 2, 8 + 1 + 1, 14 + 1 + 1)
+        );
+
+        thorin.classes[1].level = 3;
+        assert_eq!(
+            ability_scores(&thorin, &catalog.races, &catalog.classes),
+            Err(ScoreError::Class(ClassError::TooManyImprovements {
+                allowed: 0,
+                got: 1
+            }))
+        );
+    }
+
+    #[test]
+    fn best_unarmored_defense_of_all_classes() {
+        let catalog = Catalog::load().unwrap();
+        let mut monk = character("human", None, 10);
+        monk.base_scores.wis = 16;
+        monk.base_scores.con = 12;
+        monk.classes = ["monk", "barbarian"]
+            .map(|class| ClassSelection {
+                class: class.to_string(),
+                level: 1,
+                ..Default::default()
+            })
+            .to_vec();
+        let scores = monk.base_scores;
+        assert_eq!(
+            armor_class(&monk, &catalog.items, &catalog.classes, &scores),
+            10 + 1 + 3
+        );
     }
 
     #[test]

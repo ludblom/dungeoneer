@@ -1,10 +1,11 @@
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::class::ClassSelection;
 use dungeoneer_types::character::hit_points::HitPoints;
 use dungeoneer_types::character::Character;
 
 use crate::catalog::{ClassCatalog, RaceCatalog};
 use crate::character::ability::ability_modifier;
-use crate::character::class::{selected_class, selected_subclass, ClassError};
+use crate::character::class::{class_selections, selected_class, selected_subclass, ClassError};
 use crate::character::race::racial_traits;
 
 pub fn max_hit_points(
@@ -13,44 +14,54 @@ pub fn max_hit_points(
     classes: &ClassCatalog,
     scores: &AbilityScores,
 ) -> Result<i64, ClassError> {
-    let selection = &character.class;
-    let die = selected_class(selection, classes)?.hit_die;
-    let level = selection.level.max(1);
-    let rolls = &selection.hit_point_rolls;
-
-    let allowed = (level - 1) as usize;
-    if rolls.len() > allowed {
-        return Err(ClassError::TooManyHitPointRolls {
-            allowed,
-            got: rolls.len(),
-        });
-    }
-    if let Some(&roll) = rolls.iter().find(|&&roll| roll == 0 || roll > die) {
-        return Err(ClassError::InvalidHitPointRoll { roll, die });
-    }
-
     let con = ability_modifier(scores, Ability::Con);
-    let average = die / 2 + 1;
-    let later_levels = (0..allowed).map(|i| rolls.get(i).copied().unwrap_or(average));
-    let from_dice: i64 = std::iter::once(die)
-        .chain(later_levels)
-        .map(|hp| (i64::from(hp) + con).max(1))
-        .sum();
-    Ok(from_dice + bonus_per_level(character, races, classes) * i64::from(level))
+    let mut total = 0;
+    let mut levels = 0;
+    for (i, selection) in class_selections(character)?.iter().enumerate() {
+        let starting = i == 0;
+        let die = selected_class(selection, classes)?.hit_die;
+        let level = if starting {
+            selection.level.max(1)
+        } else {
+            selection.level
+        };
+        let rolls = &selection.hit_point_rolls;
+
+        let allowed = (if starting { level - 1 } else { level }) as usize;
+        if rolls.len() > allowed {
+            return Err(ClassError::TooManyHitPointRolls {
+                allowed,
+                got: rolls.len(),
+            });
+        }
+        if let Some(&roll) = rolls.iter().find(|&&roll| roll == 0 || roll > die) {
+            return Err(ClassError::InvalidHitPointRoll { roll, die });
+        }
+
+        let average = die / 2 + 1;
+        let rolled = (0..allowed).map(|i| rolls.get(i).copied().unwrap_or(average));
+        let first = starting.then_some(die);
+        total += first
+            .into_iter()
+            .chain(rolled)
+            .map(|hp| (i64::from(hp) + con).max(1))
+            .sum::<i64>();
+        total += class_bonus_per_level(selection, classes) * i64::from(level);
+        levels += level;
+    }
+    Ok(total + racial_bonus_per_level(character, races) * i64::from(levels))
 }
 
-fn bonus_per_level(character: &Character, races: &RaceCatalog, classes: &ClassCatalog) -> i64 {
-    let mut bonus = 0;
+fn racial_bonus_per_level(character: &Character, races: &RaceCatalog) -> i64 {
     let traits = racial_traits(&character.race, races);
-    if traits.iter().any(|t| t.index == "dwarven-toughness") {
-        bonus += 1;
+    i64::from(traits.iter().any(|t| t.index == "dwarven-toughness"))
+}
+
+fn class_bonus_per_level(selection: &ClassSelection, classes: &ClassCatalog) -> i64 {
+    match selected_subclass(selection, classes) {
+        Ok(Some(subclass)) if subclass.index == "draconic" => 1,
+        _ => 0,
     }
-    if let Ok(Some(subclass)) = selected_subclass(&character.class, classes) {
-        if subclass.index == "draconic" {
-            bonus += 1;
-        }
-    }
-    bonus
 }
 
 pub fn current_hit_points(hit_points: &HitPoints, max: i64) -> i64 {
@@ -90,11 +101,11 @@ mod tests {
                 subrace: subrace.map(str::to_string),
                 ..Default::default()
             },
-            class: ClassSelection {
+            classes: vec![ClassSelection {
                 class: class.to_string(),
                 level,
                 ..Default::default()
-            },
+            }],
             ..Default::default()
         };
         character.base_scores = AbilityScores {
@@ -134,14 +145,14 @@ mod tests {
     #[test]
     fn rolls_replace_the_average() {
         let mut fighter = character("human", None, "fighter", 4);
-        fighter.class.hit_point_rolls = vec![10, 1];
+        fighter.classes[0].hit_point_rolls = vec![10, 1];
         assert_eq!(max(&fighter), Ok(12 + 12 + 3 + 8));
-        fighter.class.hit_point_rolls = vec![10, 1, 5, 5];
+        fighter.classes[0].hit_point_rolls = vec![10, 1, 5, 5];
         assert_eq!(
             max(&fighter),
             Err(ClassError::TooManyHitPointRolls { allowed: 3, got: 4 })
         );
-        fighter.class.hit_point_rolls = vec![11];
+        fighter.classes[0].hit_point_rolls = vec![11];
         assert_eq!(
             max(&fighter),
             Err(ClassError::InvalidHitPointRoll { roll: 11, die: 10 })
@@ -152,7 +163,7 @@ mod tests {
     fn at_least_one_per_level() {
         let mut wizard = character("human", None, "wizard", 3);
         wizard.base_scores.con = 1;
-        wizard.class.hit_point_rolls = vec![1, 1];
+        wizard.classes[0].hit_point_rolls = vec![1, 1];
         assert_eq!(max(&wizard), Ok(1 + 1 + 1));
     }
 
@@ -164,8 +175,59 @@ mod tests {
         );
         let mut sorcerer = character("elf", Some("high-elf"), "sorcerer", 13);
         sorcerer.base_scores.con = 17;
-        sorcerer.class.subclass = Some("draconic".to_string());
+        sorcerer.classes[0].subclass = Some("draconic".to_string());
         assert_eq!(max(&sorcerer), Ok(106));
+    }
+
+    fn add_class<'a>(
+        character: &'a mut Character,
+        class: &str,
+        level: u32,
+    ) -> &'a mut ClassSelection {
+        character.classes.push(ClassSelection {
+            class: class.to_string(),
+            level,
+            ..Default::default()
+        });
+        character.classes.last_mut().unwrap()
+    }
+
+    #[test]
+    fn only_the_starting_class_gets_the_full_die() {
+        let mut fighter = character("human", None, "fighter", 1);
+        add_class(&mut fighter, "wizard", 2);
+        assert_eq!(max(&fighter), Ok(10 + 2 + 2 * (4 + 2)));
+
+        let mut wizard = character("human", None, "wizard", 2);
+        add_class(&mut wizard, "fighter", 1);
+        assert_eq!(max(&wizard), Ok(6 + 2 + (4 + 2) + (6 + 2)));
+    }
+
+    #[test]
+    fn every_level_of_a_later_class_can_be_rolled() {
+        let mut fighter = character("human", None, "fighter", 1);
+        add_class(&mut fighter, "wizard", 2).hit_point_rolls = vec![6, 1];
+        assert_eq!(max(&fighter), Ok(12 + 8 + 3));
+        fighter.classes[1].hit_point_rolls = vec![6, 1, 1];
+        assert_eq!(
+            max(&fighter),
+            Err(ClassError::TooManyHitPointRolls { allowed: 2, got: 3 })
+        );
+    }
+
+    #[test]
+    fn draconic_counts_sorcerer_levels_and_dwarves_count_all() {
+        let mut fighter = character("dwarf", Some("hill-dwarf"), "fighter", 1);
+        add_class(&mut fighter, "sorcerer", 2).subclass = Some("draconic".to_string());
+        let dice = 12 + 2 * (4 + 2);
+        assert_eq!(max(&fighter), Ok(dice + 2 + 3));
+    }
+
+    #[test]
+    fn needs_a_class() {
+        let mut nobody = character("human", None, "fighter", 1);
+        nobody.classes.clear();
+        assert_eq!(max(&nobody), Err(ClassError::NoClass));
     }
 
     #[test]

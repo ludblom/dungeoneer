@@ -4,12 +4,16 @@ use serde::Deserialize;
 use dungeoneer_types::character::ability::Ability;
 use dungeoneer_types::character::class::{Class, ClassSelection, ProficiencyOption, Subclass};
 use dungeoneer_types::character::skill::Skill;
+use dungeoneer_types::character::Character;
+use dungeoneer_types::srd::Choice;
 
 use crate::catalog::ClassCatalog;
 use crate::equipment::armor::UnarmoredDefense;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassError {
+    NoClass,
+    DuplicateClass(String),
     UnknownClass(String),
     UnknownSubclass(String),
     SubclassNotOfClass {
@@ -38,6 +42,23 @@ pub enum ClassError {
     },
     InvalidChoice(Skill),
     DuplicateChoice(Skill),
+}
+
+pub fn class_selections(character: &Character) -> Result<&[ClassSelection], ClassError> {
+    let selections = &character.classes;
+    if selections.is_empty() {
+        return Err(ClassError::NoClass);
+    }
+    for (i, selection) in selections.iter().enumerate() {
+        if selections[..i].iter().any(|s| s.class == selection.class) {
+            return Err(ClassError::DuplicateClass(selection.class.clone()));
+        }
+    }
+    Ok(selections)
+}
+
+pub fn starting_class(character: &Character) -> Result<&ClassSelection, ClassError> {
+    Ok(&class_selections(character)?[0])
 }
 
 pub fn selected_class<'a>(
@@ -157,10 +178,16 @@ pub fn class_name(selection: &ClassSelection, classes: &ClassCatalog) -> String 
 pub fn class_skills(
     selection: &ClassSelection,
     classes: &ClassCatalog,
+    starting: bool,
 ) -> Result<Vec<Skill>, ClassError> {
     let class = selected_class(selection, classes)?;
     let chosen = &selection.skill_choices;
-    let (expected, options) = match skill_choice(class) {
+    let choice = if starting {
+        skill_choice(class)
+    } else {
+        multiclass_skill_choice(class)
+    };
+    let (expected, options) = match choice {
         Some(choice) => (choice.choose, choice.options),
         None => (0, Vec::new()),
     };
@@ -188,7 +215,15 @@ pub struct SkillChoice {
 }
 
 pub fn skill_choice(class: &Class) -> Option<SkillChoice> {
-    class.proficiency_choices.iter().find_map(|choice| {
+    skill_choice_from(&class.proficiency_choices)
+}
+
+pub fn multiclass_skill_choice(class: &Class) -> Option<SkillChoice> {
+    skill_choice_from(&class.multi_classing.proficiency_choices)
+}
+
+fn skill_choice_from(choices: &[Choice<ProficiencyOption>]) -> Option<SkillChoice> {
+    choices.iter().find_map(|choice| {
         let options: Vec<Skill> = choice
             .from
             .options
@@ -235,14 +270,17 @@ mod tests {
             Skill::Deception,
             Skill::Perception,
         ];
-        assert_eq!(class_skills(&rogue(choices.clone()), &classes), Ok(choices));
+        assert_eq!(
+            class_skills(&rogue(choices.clone()), &classes, true),
+            Ok(choices)
+        );
     }
 
     #[test]
     fn invalid_skill_choices() {
         let classes = ClassCatalog::load().unwrap();
         assert_eq!(
-            class_skills(&rogue(vec![Skill::Stealth]), &classes),
+            class_skills(&rogue(vec![Skill::Stealth]), &classes, true),
             Err(ClassError::WrongNumberOfChoices {
                 expected: 4,
                 got: 1
@@ -255,7 +293,7 @@ mod tests {
             Skill::Arcana,
         ];
         assert_eq!(
-            class_skills(&rogue(not_rogue), &classes),
+            class_skills(&rogue(not_rogue), &classes, true),
             Err(ClassError::InvalidChoice(Skill::Arcana))
         );
         let twice = vec![
@@ -265,7 +303,7 @@ mod tests {
             Skill::Perception,
         ];
         assert_eq!(
-            class_skills(&rogue(twice), &classes),
+            class_skills(&rogue(twice), &classes, true),
             Err(ClassError::DuplicateChoice(Skill::Stealth))
         );
     }
@@ -276,7 +314,7 @@ mod tests {
         let mut homebrew = rogue(Vec::new());
         homebrew.class = "blood-hunter".to_string();
         assert_eq!(
-            class_skills(&homebrew, &classes),
+            class_skills(&homebrew, &classes, true),
             Err(ClassError::UnknownClass("blood-hunter".to_string()))
         );
         assert_eq!(class_name(&homebrew, &classes), "blood-hunter");
@@ -419,6 +457,56 @@ mod tests {
         let choice = skill_choice(classes.class("bard").unwrap()).unwrap();
         assert_eq!(choice.choose, 3);
         assert_eq!(choice.options.len(), Skill::ALL.len());
+    }
+
+    #[test]
+    fn multiclassing_gives_fewer_skills() {
+        let classes = ClassCatalog::load().unwrap();
+        let choose =
+            |class: &str| multiclass_skill_choice(classes.class(class).unwrap()).map(|c| c.choose);
+        assert_eq!(choose("bard"), Some(1));
+        assert_eq!(choose("rogue"), Some(1));
+        assert_eq!(choose("ranger"), Some(1));
+        for class in ["fighter", "wizard", "sorcerer", "cleric"] {
+            assert_eq!(choose(class), None, "{class}");
+        }
+
+        let mut rogue = rogue(vec![Skill::Stealth]);
+        assert_eq!(
+            class_skills(&rogue, &classes, false),
+            Ok(vec![Skill::Stealth])
+        );
+        rogue.skill_choices = vec![Skill::Arcana];
+        assert_eq!(
+            class_skills(&rogue, &classes, false),
+            Err(ClassError::InvalidChoice(Skill::Arcana))
+        );
+        let wizard = ClassSelection {
+            class: "wizard".to_string(),
+            level: 1,
+            skill_choices: vec![Skill::Arcana],
+            ..Default::default()
+        };
+        assert_eq!(
+            class_skills(&wizard, &classes, false),
+            Err(ClassError::WrongNumberOfChoices {
+                expected: 0,
+                got: 1
+            })
+        );
+    }
+
+    #[test]
+    fn classes_must_exist_and_be_different() {
+        let mut character = Character::default();
+        assert_eq!(class_selections(&character), Err(ClassError::NoClass));
+        character.classes = vec![rogue(Vec::new()), rogue(Vec::new())];
+        assert_eq!(
+            class_selections(&character),
+            Err(ClassError::DuplicateClass("rogue".to_string()))
+        );
+        character.classes[1].class = "wizard".to_string();
+        assert_eq!(starting_class(&character).unwrap().class, "rogue");
     }
 
     #[test]

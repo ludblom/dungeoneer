@@ -14,6 +14,16 @@ pub struct Class {
     pub saving_throws: Vec<Ability>,
     pub proficiencies: Vec<ApiRef>,
     pub proficiency_choices: Vec<Choice<ProficiencyOption>>,
+    #[serde(default)]
+    pub multi_classing: MultiClassing,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct MultiClassing {
+    #[serde(default)]
+    pub proficiencies: Vec<ApiRef>,
+    #[serde(default)]
+    pub proficiency_choices: Vec<Choice<ProficiencyOption>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
