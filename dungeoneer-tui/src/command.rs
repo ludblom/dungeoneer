@@ -6,6 +6,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 use crate::tabs::overview::{change_hit_points, HitPointAction};
+use dungeoneer_api::character::ability_scores;
 use dungeoneer_api::character::rest::{long_rest, short_rest};
 
 pub struct CommandContext<'a> {
@@ -321,15 +322,24 @@ fn hit_points(
 fn long_rest_command(_args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
     long_rest(context.character);
     Ok(Output::Message(Line::from(
-        "Long rest: hit points and all spell slots restored",
+        "Long rest: hit points, spell slots and resources restored",
     )))
 }
 
 fn short_rest_command(_args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
-    short_rest(context.character);
-    Ok(Output::Message(Line::from(
-        "Short rest: pact magic slots restored",
-    )))
+    let catalog = context.catalog;
+    let scores = ability_scores(context.character, &catalog.races, &catalog.classes)
+        .unwrap_or(context.character.base_scores);
+    let restored = short_rest(context.character, &catalog.races, &catalog.classes, &scores);
+    let message = if restored.is_empty() {
+        "Short rest: pact magic slots restored".to_string()
+    } else {
+        format!(
+            "Short rest: restored {} and pact magic slots",
+            restored.join(", ")
+        )
+    };
+    Ok(Output::Message(Line::from(message)))
 }
 
 fn help(_args: &str, _context: &mut CommandContext<'_>) -> Result<Output, String> {

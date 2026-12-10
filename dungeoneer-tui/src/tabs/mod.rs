@@ -1,5 +1,6 @@
 pub mod inventory;
 pub mod overview;
+pub mod resources;
 pub mod spells;
 pub mod weapons;
 
@@ -15,6 +16,8 @@ pub enum SelectedTab {
     Weapons,
     #[strum(to_string = "Spells")]
     Spells,
+    #[strum(to_string = "Resources")]
+    Resources,
     #[strum(to_string = "Inventory")]
     Inventory,
     #[strum(to_string = "Description")]
@@ -50,6 +53,7 @@ impl SelectedTab {
             SelectedTab::Overview => tailwind::NEUTRAL,
             SelectedTab::Weapons => tailwind::NEUTRAL,
             SelectedTab::Spells => tailwind::NEUTRAL,
+            SelectedTab::Resources => tailwind::NEUTRAL,
             SelectedTab::Inventory => tailwind::NEUTRAL,
             SelectedTab::Description => tailwind::NEUTRAL,
         }
@@ -79,6 +83,7 @@ impl Widget for SelectedTab {
             SelectedTab::Overview
             | SelectedTab::Weapons
             | SelectedTab::Spells
+            | SelectedTab::Resources
             | SelectedTab::Inventory => {}
             SelectedTab::Description => self.render_tab_description(area, buf),
         }

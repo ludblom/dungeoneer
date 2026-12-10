@@ -16,6 +16,7 @@ use strum::IntoEnumIterator;
 use crate::command::{CommandAction, CommandContext, CommandLine};
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
+use crate::tabs::resources::ResourcesTab;
 use crate::tabs::spells::SpellsTab;
 use crate::tabs::weapons::WeaponsTab;
 use crate::tabs::SelectedTab;
@@ -31,6 +32,7 @@ pub struct App {
     overview_tab: OverviewTab,
     weapons_tab: WeaponsTab,
     spells_tab: SpellsTab,
+    resources_tab: ResourcesTab,
     inventory_tab: InventoryTab,
     command_line: CommandLine,
     autosave: Autosave,
@@ -62,6 +64,7 @@ impl App {
             overview_tab: OverviewTab::default(),
             weapons_tab: WeaponsTab::default(),
             spells_tab: SpellsTab::default(),
+            resources_tab: ResourcesTab::default(),
             inventory_tab: InventoryTab::new(&character.inventory),
             command_line: CommandLine::default(),
             catalog,
@@ -168,6 +171,14 @@ impl App {
             return;
         }
 
+        if self.selected_tab == SelectedTab::Resources
+            && self
+                .resources_tab
+                .handle_key(key, &self.catalog, &mut self.character)
+        {
+            return;
+        }
+
         if self.selected_tab == SelectedTab::Inventory
             && self.inventory_tab.handle_key(
                 key,
@@ -189,6 +200,7 @@ impl App {
             Char('3') => self.tab_n(2),
             Char('4') => self.tab_n(3),
             Char('5') => self.tab_n(4),
+            Char('6') => self.tab_n(5),
             _ => {}
         }
     }
@@ -232,6 +244,10 @@ impl App {
             }
             SelectedTab::Spells => {
                 self.spells_tab
+                    .render(inner_area, buf, &self.catalog, &self.character)
+            }
+            SelectedTab::Resources => {
+                self.resources_tab
                     .render(inner_area, buf, &self.catalog, &self.character)
             }
             SelectedTab::Inventory => self.inventory_tab.render(

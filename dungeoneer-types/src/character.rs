@@ -8,6 +8,8 @@ pub mod race;
 pub mod skill;
 pub mod spellcasting;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::character::ability::AbilityScores;
@@ -27,6 +29,8 @@ pub struct Character {
     pub hit_points: HitPoints,
     #[serde(default)]
     pub expended_slots: ExpendedSlots,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub expended_resources: BTreeMap<String, u32>,
     pub base_scores: AbilityScores,
     pub inventory: Inventory,
     pub wallet: Wallet,

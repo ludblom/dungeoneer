@@ -4,6 +4,7 @@ pub mod class;
 pub mod hit_points;
 pub mod inventory;
 pub mod race;
+pub mod resources;
 pub mod rest;
 pub mod skill;
 pub mod spellcasting;

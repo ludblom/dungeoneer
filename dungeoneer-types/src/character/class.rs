@@ -55,6 +55,38 @@ pub struct ClassLevel {
     pub features: Vec<ApiRef>,
     #[serde(default)]
     pub spellcasting: Option<LevelSpellcasting>,
+    #[serde(default)]
+    pub class_specific: Option<ClassSpecific>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct ClassSpecific {
+    #[serde(default)]
+    pub rage_count: Option<u32>,
+    #[serde(default)]
+    pub rage_damage_bonus: Option<i64>,
+    #[serde(default)]
+    pub bardic_inspiration_die: Option<u32>,
+    #[serde(default)]
+    pub channel_divinity_charges: Option<u32>,
+    #[serde(default)]
+    pub action_surges: Option<u32>,
+    #[serde(default)]
+    pub indomitable_uses: Option<u32>,
+    #[serde(default)]
+    pub ki_points: Option<u32>,
+    #[serde(default)]
+    pub sorcery_points: Option<u32>,
+    #[serde(default)]
+    pub arcane_recovery_levels: Option<u32>,
+    #[serde(default)]
+    pub mystic_arcanum_level_6: Option<u32>,
+    #[serde(default)]
+    pub mystic_arcanum_level_7: Option<u32>,
+    #[serde(default)]
+    pub mystic_arcanum_level_8: Option<u32>,
+    #[serde(default)]
+    pub mystic_arcanum_level_9: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
