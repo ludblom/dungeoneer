@@ -216,7 +216,7 @@ impl App {
             tab => tab.render(inner_area, buf),
         }
         self.render_saved_notice(command_area, buf);
-        self.command_line.render(command_area, buf)
+        self.command_line.render(command_area, inner_area, buf)
     }
 
     /// Draws "Changes saved." in the bottom right corner, next to the command line.

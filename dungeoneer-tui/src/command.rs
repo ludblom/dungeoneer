@@ -3,7 +3,7 @@ use dungeoneer_api::dice::{parse_dice, roll_terms};
 use dungeoneer_types::character::Character;
 use dungeoneer_types::dice::{DiceTerm, RollResult};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
-use ratatui::{prelude::*, style::palette::tailwind};
+use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 use crate::tabs::overview::{change_hit_points, HitPointAction};
 
@@ -25,33 +25,33 @@ enum Output {
 
 const COMMANDS: &[Command] = &[
     Command {
-        names: &["roll", "r"],
+        names: &["Roll", "r"],
         usage: "Roll 4d6 2d8 +3",
         run: roll,
     },
     Command {
-        names: &["damage"],
-        usage: "damage 12",
+        names: &["Damage"],
+        usage: "Damage 12",
         run: damage,
     },
     Command {
-        names: &["heal"],
-        usage: "heal 5",
+        names: &["Heal"],
+        usage: "Heal 5",
         run: heal,
     },
     Command {
-        names: &["temp"],
-        usage: "temp 8",
+        names: &["Temp"],
+        usage: "Temp 8",
         run: temp,
     },
     Command {
-        names: &["help"],
-        usage: "help",
+        names: &["Help"],
+        usage: "Help",
         run: help,
     },
     Command {
-        names: &["quit", "q"],
-        usage: "quit",
+        names: &["Quit", "q"],
+        usage: "Quit",
         run: quit,
     },
 ];
@@ -63,7 +63,14 @@ pub enum CommandAction {
 #[derive(Default)]
 pub struct CommandLine {
     input: Option<String>,
+    completion: Option<Completion>,
     message: Option<Line<'static>>,
+}
+
+struct Completion {
+    typed: String,
+    matches: Vec<&'static str>,
+    selected: Option<usize>,
 }
 
 impl CommandLine {
@@ -80,6 +87,19 @@ impl CommandLine {
         key: KeyEvent,
         context: &mut CommandContext<'_>,
     ) -> Option<CommandAction> {
+        self.input.as_ref()?;
+        match key.code {
+            KeyCode::Tab => return self.complete(true),
+            KeyCode::BackTab => return self.complete(false),
+            KeyCode::Enter if self.selected_completion().is_some() => {
+                let name = self.selected_completion().unwrap_or_default();
+                self.input = Some(format!("{name} "));
+                self.completion = None;
+                return None;
+            }
+            _ => self.completion = None,
+        }
+
         let input = self.input.as_mut()?;
         match key.code {
             KeyCode::Esc => self.input = None,
@@ -93,6 +113,55 @@ impl CommandLine {
             }
             KeyCode::Char(c) => input.push(c),
             _ => {}
+        }
+        None
+    }
+
+    fn selected_completion(&self) -> Option<&'static str> {
+        let completion = self.completion.as_ref()?;
+        Some(completion.matches[completion.selected?])
+    }
+
+    fn complete(&mut self, forward: bool) -> Option<CommandAction> {
+        let input = self.input.as_mut()?;
+
+        if let Some(completion) = &mut self.completion {
+            let count = completion.matches.len();
+            if count < 2 {
+                return None;
+            }
+            completion.selected = match (completion.selected, forward) {
+                (None, true) => Some(0),
+                (None, false) => Some(count - 1),
+                (Some(i), true) if i + 1 < count => Some(i + 1),
+                (Some(i), false) if i > 0 => Some(i - 1),
+                _ => None,
+            };
+            *input = match completion.selected {
+                Some(i) => completion.matches[i].to_string(),
+                None => completion.typed.clone(),
+            };
+            return None;
+        }
+
+        if input.contains(char::is_whitespace) {
+            return None;
+        }
+        let matches = matching_commands(input);
+        match matches.as_slice() {
+            [name] => *input = format!("{name} "),
+            _ => {
+                if let Some(prefix) = common_prefix(&matches) {
+                    if prefix.len() >= input.len() {
+                        *input = prefix;
+                    }
+                }
+                self.completion = Some(Completion {
+                    typed: input.clone(),
+                    matches,
+                    selected: None,
+                });
+            }
         }
         None
     }
@@ -115,7 +184,10 @@ impl CommandLine {
         None
     }
 
-    pub fn render(&self, area: Rect, buf: &mut Buffer) -> Option<Position> {
+    pub fn render(&self, area: Rect, above: Rect, buf: &mut Buffer) -> Option<Position> {
+        if let Some(completion) = &self.completion {
+            completion.render(area, above, buf);
+        }
         if let Some(input) = &self.input {
             Line::from(format!(":{input}")).render(area, buf);
             let x = area.x + 1 + input.chars().count() as u16;
@@ -128,11 +200,75 @@ impl CommandLine {
     }
 }
 
+impl Completion {
+    fn render(&self, area: Rect, above: Rect, buf: &mut Buffer) {
+        let lines: Vec<Line<'_>> = if self.matches.is_empty() {
+            vec![Line::from("No matching command").fg(tailwind::RED.c400)]
+        } else {
+            self.matches
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let line = Line::from(format!(" {name} "));
+                    if Some(i) == self.selected {
+                        line.reversed()
+                    } else {
+                        line
+                    }
+                })
+                .collect()
+        };
+        let width = lines.iter().map(Line::width).max().unwrap_or(0) as u16 + 2;
+        let height = lines.len() as u16 + 2;
+        let popup = Rect {
+            x: area.x,
+            y: area.y.saturating_sub(height).max(above.y),
+            width: width.min(area.width),
+            height: height.min(above.height),
+        };
+        Clear.render(popup, buf);
+        Paragraph::new(lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(tailwind::NEUTRAL.c700),
+            )
+            .render(popup, buf);
+    }
+}
+
 fn find_command(name: &str) -> Option<&'static Command> {
-    let name = name.to_lowercase();
+    COMMANDS.iter().find(|command| {
+        command
+            .names
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(name))
+    })
+}
+
+fn matching_commands(typed: &str) -> Vec<&'static str> {
+    let typed = typed.to_lowercase();
     COMMANDS
         .iter()
-        .find(|command| command.names.contains(&name.as_str()))
+        .map(|command| command.names[0])
+        .filter(|name| name.to_lowercase().starts_with(&typed))
+        .collect()
+}
+
+fn common_prefix(names: &[&str]) -> Option<String> {
+    let (first, rest) = names.split_first()?;
+    let length = first
+        .char_indices()
+        .map(|(i, c)| i + c.len_utf8())
+        .take_while(|&end| {
+            rest.iter().all(|name| {
+                name.get(..end)
+                    .is_some_and(|start| start.eq_ignore_ascii_case(&first[..end]))
+            })
+        })
+        .last()
+        .unwrap_or(0);
+    Some(first[..length].to_string())
 }
 
 fn error_line(message: String) -> Line<'static> {
@@ -145,15 +281,15 @@ fn roll(args: &str, _context: &mut CommandContext<'_>) -> Result<Output, String>
 }
 
 fn damage(args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
-    hit_points(HitPointAction::Damage, "damage", args, context)
+    hit_points(HitPointAction::Damage, "Damage", args, context)
 }
 
 fn heal(args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
-    hit_points(HitPointAction::Heal, "heal", args, context)
+    hit_points(HitPointAction::Heal, "Heal", args, context)
 }
 
 fn temp(args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
-    hit_points(HitPointAction::Temporary, "temp", args, context)
+    hit_points(HitPointAction::Temporary, "Temp", args, context)
 }
 
 fn hit_points(
@@ -202,4 +338,99 @@ fn roll_line(result: &RollResult) -> Line<'static> {
         format!("={}", result.total).bold(),
         format!("   {}", details.join(" · ")).dim(),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::crossterm::event::KeyModifiers;
+
+    fn type_keys(line: &mut CommandLine, keys: &[KeyCode]) {
+        let catalog = Catalog::load().unwrap();
+        let mut character = Character::default();
+        let mut context = CommandContext {
+            catalog: &catalog,
+            character: &mut character,
+        };
+        for &code in keys {
+            line.handle_key(KeyEvent::new(code, KeyModifiers::NONE), &mut context);
+        }
+    }
+
+    fn opened() -> CommandLine {
+        let mut line = CommandLine::default();
+        line.open();
+        line
+    }
+
+    fn shown(line: &CommandLine) -> Vec<&'static str> {
+        line.completion
+            .as_ref()
+            .map(|c| c.matches.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn tab_on_empty_lists_every_command() {
+        let mut line = opened();
+        type_keys(&mut line, &[KeyCode::Tab]);
+        assert_eq!(
+            shown(&line),
+            ["Roll", "Damage", "Heal", "Temp", "Help", "Quit"]
+        );
+        assert_eq!(line.input.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn single_match_completes_and_closes() {
+        let mut line = opened();
+        type_keys(&mut line, &[KeyCode::Char('r'), KeyCode::Tab]);
+        assert_eq!(line.input.as_deref(), Some("Roll "));
+        assert!(line.completion.is_none());
+    }
+
+    #[test]
+    fn several_matches_complete_the_common_start() {
+        let mut line = opened();
+        type_keys(&mut line, &[KeyCode::Char('h'), KeyCode::Tab]);
+        assert_eq!(line.input.as_deref(), Some("He"));
+        assert_eq!(shown(&line), ["Heal", "Help"]);
+    }
+
+    #[test]
+    fn tab_cycles_and_enter_selects() {
+        let mut line = opened();
+        type_keys(&mut line, &[KeyCode::Char('h'), KeyCode::Tab, KeyCode::Tab]);
+        assert_eq!(line.input.as_deref(), Some("Heal"));
+        type_keys(&mut line, &[KeyCode::Tab]);
+        assert_eq!(line.input.as_deref(), Some("Help"));
+        type_keys(&mut line, &[KeyCode::Tab]);
+        assert_eq!(line.input.as_deref(), Some("He"));
+        type_keys(&mut line, &[KeyCode::BackTab]);
+        assert_eq!(line.input.as_deref(), Some("Help"));
+        type_keys(&mut line, &[KeyCode::Enter]);
+        assert_eq!(line.input.as_deref(), Some("Help "));
+        assert!(line.completion.is_none());
+        assert!(line.message.is_none());
+    }
+
+    #[test]
+    fn no_match_shows_an_empty_box() {
+        let mut line = opened();
+        type_keys(&mut line, &[KeyCode::Char('x'), KeyCode::Tab]);
+        assert_eq!(line.input.as_deref(), Some("x"));
+        assert!(line.completion.as_ref().unwrap().matches.is_empty());
+        type_keys(&mut line, &[KeyCode::Backspace]);
+        assert!(line.completion.is_none());
+    }
+
+    #[test]
+    fn names_ignore_case() {
+        assert!(find_command("ROLL").is_some());
+        assert!(find_command("r").is_some());
+        assert!(find_command("Q").is_some());
+        assert_eq!(common_prefix(&["Roll", "Rolp"]).as_deref(), Some("Rol"));
+        assert_eq!(common_prefix(&["Heal", "Help"]).as_deref(), Some("He"));
+        assert_eq!(common_prefix(&["Roll", "Quit"]).as_deref(), Some(""));
+    }
 }
