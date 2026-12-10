@@ -12,8 +12,22 @@ use crate::equipment::armor::UnarmoredDefense;
 pub enum ClassError {
     UnknownClass(String),
     UnknownSubclass(String),
-    SubclassNotOfClass { subclass: String, class: String },
-    WrongNumberOfChoices { expected: usize, got: usize },
+    SubclassNotOfClass {
+        subclass: String,
+        class: String,
+    },
+    SubclassTooEarly {
+        subclass: String,
+        required_level: u32,
+    },
+    TooManyImprovements {
+        allowed: usize,
+        got: usize,
+    },
+    WrongNumberOfChoices {
+        expected: usize,
+        got: usize,
+    },
     InvalidChoice(Skill),
     DuplicateChoice(Skill),
 }
@@ -44,7 +58,45 @@ pub fn selected_subclass<'a>(
             class: class.index.clone(),
         });
     }
+    if let Some(required_level) = subclass_level(index, classes) {
+        if selection.level < required_level {
+            return Err(ClassError::SubclassTooEarly {
+                subclass: index.clone(),
+                required_level,
+            });
+        }
+    }
     Ok(Some(subclass))
+}
+
+pub fn subclass_level(subclass: &str, classes: &ClassCatalog) -> Option<u32> {
+    classes
+        .subclass_levels(subclass)
+        .iter()
+        .map(|l| l.level)
+        .min()
+}
+
+pub fn improvements_available(selection: &ClassSelection, classes: &ClassCatalog) -> usize {
+    classes
+        .class_levels(&selection.class)
+        .iter()
+        .filter(|l| l.level <= selection.level)
+        .flat_map(|l| &l.features)
+        .filter(|f| f.index.contains("ability-score-improvement"))
+        .count()
+}
+
+pub fn class_improvements<'a>(
+    selection: &'a ClassSelection,
+    classes: &ClassCatalog,
+) -> Result<&'a [[Ability; 2]], ClassError> {
+    let allowed = improvements_available(selection, classes);
+    let got = selection.ability_score_improvements.len();
+    if got > allowed {
+        return Err(ClassError::TooManyImprovements { allowed, got });
+    }
+    Ok(&selection.ability_score_improvements)
 }
 
 pub fn subclass_name(selection: &ClassSelection, classes: &ClassCatalog) -> Option<String> {
@@ -161,6 +213,7 @@ mod tests {
             subclass: None,
             level: 1,
             skill_choices,
+            ability_score_improvements: Vec::new(),
         }
     }
 
@@ -229,6 +282,7 @@ mod tests {
                 subclass: subclass.map(str::to_string),
                 level: 1,
                 skill_choices: Vec::new(),
+                ability_score_improvements: Vec::new(),
             };
             unarmored_defenses(&selection, &classes)
                 .iter()
@@ -247,9 +301,61 @@ mod tests {
     }
 
     #[test]
+    fn subclass_needs_its_level() {
+        let classes = ClassCatalog::load().unwrap();
+        let mut rogue = rogue(Vec::new());
+        rogue.subclass = Some("thief".to_string());
+        rogue.level = 2;
+        assert_eq!(
+            selected_subclass(&rogue, &classes).unwrap_err(),
+            ClassError::SubclassTooEarly {
+                subclass: "thief".to_string(),
+                required_level: 3
+            }
+        );
+        assert_eq!(subclass_level("draconic", &classes), Some(1));
+        assert_eq!(subclass_level("evocation", &classes), Some(2));
+    }
+
+    #[test]
+    fn improvements_follow_the_class_levels() {
+        let classes = ClassCatalog::load().unwrap();
+        let mut rogue = rogue(Vec::new());
+        let available = |rogue: &ClassSelection| improvements_available(rogue, &classes);
+        assert_eq!(available(&rogue), 0);
+        rogue.level = 4;
+        assert_eq!(available(&rogue), 1);
+        rogue.level = 10;
+        assert_eq!(available(&rogue), 3);
+        rogue.level = 20;
+        assert_eq!(available(&rogue), 6);
+        rogue.class = "sorcerer".to_string();
+        assert_eq!(available(&rogue), 5);
+        rogue.level = 13;
+        assert_eq!(available(&rogue), 3);
+    }
+
+    #[test]
+    fn too_many_improvements() {
+        let classes = ClassCatalog::load().unwrap();
+        let mut rogue = rogue(Vec::new());
+        rogue.level = 4;
+        rogue.ability_score_improvements = vec![[Ability::Dex, Ability::Dex]];
+        assert_eq!(class_improvements(&rogue, &classes).unwrap().len(), 1);
+        rogue
+            .ability_score_improvements
+            .push([Ability::Con, Ability::Wis]);
+        assert_eq!(
+            class_improvements(&rogue, &classes),
+            Err(ClassError::TooManyImprovements { allowed: 1, got: 2 })
+        );
+    }
+
+    #[test]
     fn subclass_must_belong_to_the_class() {
         let classes = ClassCatalog::load().unwrap();
         let mut rogue = rogue(Vec::new());
+        rogue.level = 3;
         assert!(selected_subclass(&rogue, &classes).unwrap().is_none());
         assert_eq!(subclass_name(&rogue, &classes), None);
 

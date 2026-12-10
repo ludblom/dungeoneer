@@ -1,26 +1,32 @@
-use dungeoneer_types::character::class::{Class, Subclass};
+use dungeoneer_types::character::class::{Class, ClassLevel, Subclass};
 use std::collections::HashMap;
 
 const CLASSES_JSON: &str = include_str!("../../data/5e-SRD-Classes.json");
 const SUBCLASSES_JSON: &str = include_str!("../../data/5e-SRD-Subclasses.json");
+const LEVELS_JSON: &str = include_str!("../../data/5e-SRD-Levels.json");
 
 pub struct ClassCatalog {
     classes: HashMap<String, Class>,
     subclasses: HashMap<String, Subclass>,
+    levels: Vec<ClassLevel>,
 }
 
 impl ClassCatalog {
     pub fn load() -> Result<ClassCatalog, serde_json::Error> {
-        ClassCatalog::from_json(CLASSES_JSON, SUBCLASSES_JSON)
+        ClassCatalog::from_json(CLASSES_JSON, SUBCLASSES_JSON, LEVELS_JSON)
     }
 
     pub fn from_json(
         classes_json: &str,
         subclasses_json: &str,
+        levels_json: &str,
     ) -> Result<ClassCatalog, serde_json::Error> {
         let classes: Vec<Class> = serde_json::from_str(classes_json)?;
         let subclasses: Vec<Subclass> = serde_json::from_str(subclasses_json)?;
+        let mut levels: Vec<ClassLevel> = serde_json::from_str(levels_json)?;
+        levels.sort_by_key(|l| l.level);
         Ok(ClassCatalog {
+            levels,
             classes: classes.into_iter().map(|c| (c.index.clone(), c)).collect(),
             subclasses: subclasses
                 .into_iter()
@@ -51,6 +57,20 @@ impl ClassCatalog {
             .collect();
         subclasses.sort_by(|a, b| a.name.cmp(&b.name));
         subclasses
+    }
+
+    pub fn class_levels(&self, class: &str) -> Vec<&ClassLevel> {
+        self.levels
+            .iter()
+            .filter(|l| l.subclass.is_none() && l.class.index == class)
+            .collect()
+    }
+
+    pub fn subclass_levels(&self, subclass: &str) -> Vec<&ClassLevel> {
+        self.levels
+            .iter()
+            .filter(|l| l.subclass.as_ref().is_some_and(|s| s.index == subclass))
+            .collect()
     }
 }
 
@@ -110,8 +130,42 @@ mod tests {
         }
     ]"#;
 
+    const TEST_JSON_LEVELS: &str = r#"[
+        {
+            "index": "wizard-4", "level": 4,
+            "class": { "index": "wizard", "name": "Wizard" },
+            "features": [{ "index": "wizard-ability-score-improvement-1", "name": "Ability Score Improvement" }]
+        },
+        {
+            "index": "wizard-1", "level": 1,
+            "class": { "index": "wizard", "name": "Wizard" },
+            "features": [{ "index": "spellcasting-wizard", "name": "Spellcasting: Wizard" }]
+        },
+        {
+            "index": "evocation-2", "level": 2,
+            "class": { "index": "wizard", "name": "Wizard" },
+            "subclass": { "index": "evocation", "name": "Evocation" },
+            "features": [{ "index": "evocation-savant", "name": "Evocation Savant" }]
+        }
+    ]"#;
+
     fn test_catalog() -> ClassCatalog {
-        ClassCatalog::from_json(TEST_JSON, TEST_JSON_SUBCLASSES).unwrap()
+        ClassCatalog::from_json(TEST_JSON, TEST_JSON_SUBCLASSES, TEST_JSON_LEVELS).unwrap()
+    }
+
+    #[test]
+    fn levels_of_class_and_subclass() {
+        let catalog = test_catalog();
+        let levels: Vec<u32> = catalog
+            .class_levels("wizard")
+            .iter()
+            .map(|l| l.level)
+            .collect();
+        assert_eq!(levels, [1, 4]);
+        let evocation = catalog.subclass_levels("evocation");
+        assert_eq!(evocation.len(), 1);
+        assert_eq!(evocation[0].features[0].index, "evocation-savant");
+        assert!(catalog.class_levels("monk").is_empty());
     }
 
     #[test]

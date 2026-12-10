@@ -26,6 +26,16 @@ pub struct Subclass {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ClassLevel {
+    pub index: String,
+    pub level: u32,
+    pub class: ApiRef,
+    #[serde(default)]
+    pub subclass: Option<ApiRef>,
+    pub features: Vec<ApiRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "option_type", rename_all = "lowercase")]
 pub enum ProficiencyOption {
     Reference { item: ApiRef },
@@ -38,4 +48,6 @@ pub struct ClassSelection {
     pub subclass: Option<String>,
     pub level: u32,
     pub skill_choices: Vec<Skill>,
+    #[serde(default)]
+    pub ability_score_improvements: Vec<[Ability; 2]>,
 }

@@ -5,7 +5,7 @@ use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_api::character::{
     ability_scores, armor_class, character_level, initiative, proficiencies, proficiency_bonus,
-    saving_throw, walking_speed, Proficiencies,
+    saving_throw, walking_speed, Proficiencies, ScoreError,
 };
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::defense::Defense;
@@ -20,8 +20,13 @@ const NOT_PROFICIENT: &str = "○";
 pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
     use Constraint::*;
 
-    let scores = ability_scores(character, &catalog.races);
-    let race_known = scores.is_ok();
+    let scores = ability_scores(character, &catalog.races, &catalog.classes);
+    let score_problem = match &scores {
+        Ok(_) => None,
+        Err(ScoreError::Race(_)) => Some("unknown race"),
+        Err(ScoreError::Class(_)) => Some("too many ability score improvements"),
+        Err(ScoreError::AboveMaximum(_)) => Some("ability score improvement above 20"),
+    };
     let scores = scores.unwrap_or(character.base_scores);
 
     let proficiencies = proficiencies(character, &catalog.classes);
@@ -48,8 +53,8 @@ pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Chara
     if let Some(subclass) = subclass_name(&character.class, &catalog.classes) {
         title.push_str(&format!("({subclass}) "));
     }
-    if !race_known {
-        title.push_str("(unknown race, no racial bonuses) ");
+    if let Some(problem) = score_problem {
+        title.push_str(&format!("({problem}, showing base scores) "));
     }
     if let Some(problem) = class_problem {
         title.push_str(&format!("({problem}, no proficiencies) "));
