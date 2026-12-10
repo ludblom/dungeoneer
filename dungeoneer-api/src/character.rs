@@ -17,6 +17,7 @@ use crate::character::class::{
 use crate::character::inventory::equipped_armor;
 use crate::character::race::{racial_ability_bonuses, RaceError};
 use crate::equipment::armor;
+use crate::equipment::magic_items::{item_bonuses, item_unarmored_defenses};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Proficiencies {
@@ -73,14 +74,16 @@ pub fn armor_class(
     scores: &AbilityScores,
 ) -> i64 {
     let (body, shield) = equipped_armor(&character.inventory, items);
-    let armored = armor::armor_class(body, shield, ability_modifier(scores, Ability::Dex));
-    if body.is_some() {
-        return armored;
+    let mut ac = armor::armor_class(body, shield, ability_modifier(scores, Ability::Dex));
+    if body.is_none() {
+        let mut defenses = unarmored_defenses(&character.class, classes);
+        defenses.extend(item_unarmored_defenses(&character.inventory, items));
+        ac = defenses
+            .iter()
+            .filter_map(|defense| armor::unarmored_armor_class(defense, shield, scores))
+            .fold(ac, i64::max);
     }
-    unarmored_defenses(&character.class, classes)
-        .iter()
-        .filter_map(|defense| armor::unarmored_armor_class(defense, shield, scores))
-        .fold(armored, i64::max)
+    ac + item_bonuses(&character.inventory, items).armor_class
 }
 
 pub fn proficiency_bonus(level: u32) -> i64 {
@@ -89,16 +92,18 @@ pub fn proficiency_bonus(level: u32) -> i64 {
 
 pub fn saving_throw(
     character: &Character,
+    items: &ItemCatalog,
     proficiencies: &Proficiencies,
     scores: &AbilityScores,
     ability: Ability,
 ) -> i64 {
-    let bonus = if proficiencies.saving_throws.contains(&ability) {
+    let proficiency = if proficiencies.saving_throws.contains(&ability) {
         proficiency_bonus(character_level(character))
     } else {
         0
     };
-    ability_modifier(scores, ability) + bonus
+    let items_bonus = item_bonuses(&character.inventory, items).saving_throws;
+    ability_modifier(scores, ability) + proficiency + items_bonus
 }
 
 pub fn initiative(scores: &AbilityScores) -> i64 {
@@ -128,7 +133,7 @@ pub fn walking_speed(
 mod tests {
     use super::*;
     use crate::catalog::Catalog;
-    use crate::character::inventory::{add_item, set_equipped};
+    use crate::character::inventory::{add_item, set_attuned, set_equipped};
     use dungeoneer_types::character::class::ClassSelection;
     use dungeoneer_types::character::race::RaceSelection;
 
@@ -233,6 +238,55 @@ mod tests {
     }
 
     #[test]
+    fn attuned_items_add_to_ac_and_saves() {
+        let catalog = Catalog::load().unwrap();
+        let mut sorcerer = character("human", None, 10);
+        sorcerer.class.class = "sorcerer".to_string();
+        sorcerer.class.subclass = Some("draconic".to_string());
+        sorcerer.class.level = 1;
+        let scores = sorcerer.base_scores;
+        let proficiencies = Proficiencies::default();
+        let ac = |c: &Character| armor_class(c, &catalog.items, &catalog.classes, &scores);
+        let save =
+            |c: &Character| saving_throw(c, &catalog.items, &proficiencies, &scores, Ability::Wis);
+
+        for index in ["bracers-of-defense", "cloak-of-protection"] {
+            wear(&mut sorcerer, &catalog.items, index);
+        }
+        assert_eq!(ac(&sorcerer), 13 + 1);
+        assert_eq!(save(&sorcerer), 1);
+
+        for index in ["bracers-of-defense", "cloak-of-protection"] {
+            set_attuned(&mut sorcerer.inventory, &catalog.items, index, true).unwrap();
+        }
+        assert_eq!(ac(&sorcerer), 13 + 1 + 2 + 1);
+        assert_eq!(save(&sorcerer), 1 + 1);
+    }
+
+    #[test]
+    fn robe_of_the_archmagi_is_unarmored_defense() {
+        let catalog = Catalog::load().unwrap();
+        let mut wizard = character("human", None, 10);
+        wizard.class.class = "wizard".to_string();
+        wizard.class.level = 1;
+        wear(&mut wizard, &catalog.items, "robe-of-the-archmagi");
+        set_attuned(
+            &mut wizard.inventory,
+            &catalog.items,
+            "robe-of-the-archmagi",
+            true,
+        )
+        .unwrap();
+        let ac = armor_class(
+            &wizard,
+            &catalog.items,
+            &catalog.classes,
+            &wizard.base_scores,
+        );
+        assert_eq!(ac, 15 + 1);
+    }
+
+    #[test]
     fn unarmored_defense_only_without_body_armor() {
         let catalog = Catalog::load().unwrap();
         let ac = |c: &Character| armor_class(c, &catalog.items, &catalog.classes, &c.base_scores);
@@ -270,6 +324,7 @@ mod tests {
 
     #[test]
     fn saving_throws_add_proficiency() {
+        let catalog = Catalog::load().unwrap();
         let mut fighter = character("human", None, 15);
         fighter.class.level = 5;
         let proficiencies = Proficiencies {
@@ -278,11 +333,23 @@ mod tests {
         };
         let scores = fighter.base_scores;
         assert_eq!(
-            saving_throw(&fighter, &proficiencies, &scores, Ability::Str),
+            saving_throw(
+                &fighter,
+                &catalog.items,
+                &proficiencies,
+                &scores,
+                Ability::Str
+            ),
             2 + 3
         );
         assert_eq!(
-            saving_throw(&fighter, &proficiencies, &scores, Ability::Dex),
+            saving_throw(
+                &fighter,
+                &catalog.items,
+                &proficiencies,
+                &scores,
+                Ability::Dex
+            ),
             1
         );
     }

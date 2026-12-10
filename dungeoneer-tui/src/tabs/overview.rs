@@ -65,7 +65,7 @@ pub fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Chara
 
     render_abilities(abilities_area, buf, &title, &scores);
     render_combat(combat_area, buf, catalog, character, &scores);
-    render_saves(saves_area, buf, character, &proficiencies, &scores);
+    render_saves(saves_area, buf, catalog, character, &proficiencies, &scores);
     render_skills(skills_area, buf, character, &proficiencies, &scores);
     render_senses(
         senses_area,
@@ -138,6 +138,7 @@ fn render_combat(
 fn render_saves(
     area: Rect,
     buf: &mut Buffer,
+    catalog: &Catalog,
     character: &Character,
     proficiencies: &Proficiencies,
     scores: &AbilityScores,
@@ -153,7 +154,13 @@ fn render_saves(
                 marker(saves.contains(&left)),
                 abbreviation(left)
             )),
-            right_aligned(signed(saving_throw(character, proficiencies, scores, left))),
+            right_aligned(signed(saving_throw(
+                character,
+                &catalog.items,
+                proficiencies,
+                scores,
+                left,
+            ))),
             Cell::from(format!(
                 "{} {}",
                 marker(saves.contains(&right)),
@@ -161,6 +168,7 @@ fn render_saves(
             )),
             right_aligned(signed(saving_throw(
                 character,
+                &catalog.items,
                 proficiencies,
                 scores,
                 right,

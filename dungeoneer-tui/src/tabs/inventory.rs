@@ -1,6 +1,7 @@
 use dungeoneer_api::catalog::ItemCatalog;
 use dungeoneer_api::character::inventory::{
-    add_item, is_equippable, remove_item, set_equipped, total_weight, InventoryError,
+    add_item, attuned_items, is_active, is_equippable, remove_item, requires_attunement,
+    set_attuned, set_equipped, total_weight, InventoryError, MAX_ATTUNED,
 };
 use dungeoneer_types::character::inventory::{Inventory, InventoryEntry};
 use dungeoneer_types::character::money::CoinUnit;
@@ -12,7 +13,8 @@ use dungeoneer_types::equipment::weapons::{WeaponCategory, WeaponRange, WeaponSt
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
-const HELP: &str = "j/k move · e equip · +/- qty · d remove · a add item · h/l tabs · q quit";
+const HELP: &str =
+    "j/k move · e equip · t attune · +/- qty · d remove · a add item · h/l tabs · q quit";
 const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Esc close";
 
 pub struct InventoryTab {
@@ -62,6 +64,7 @@ impl InventoryTab {
             Char('j') | Down => self.move_selection(inventory, 1),
             Char('k') | Up => self.move_selection(inventory, -1),
             Char('e') | Char(' ') => self.toggle_equipped(items, inventory),
+            Char('t') => self.toggle_attuned(items, inventory),
             Char('+') | Char('=') => self.change_quantity(items, inventory, 1),
             Char('-') => self.change_quantity(items, inventory, -1),
             Char('d') => self.remove_selected(items, inventory),
@@ -153,6 +156,20 @@ impl InventoryTab {
         }
     }
 
+    fn toggle_attuned(&mut self, items: &ItemCatalog, inventory: &mut Inventory) {
+        let Some(entry) = self.selected_entry(inventory) else {
+            return;
+        };
+        let (index, attuned, equipped) = (entry.item.clone(), entry.attuned, entry.equipped);
+        let name = item_name(items, &index);
+        self.message = Some(match set_attuned(inventory, items, &index, !attuned) {
+            Ok(()) if attuned => format!("No longer attuned to {name}"),
+            Ok(()) if equipped => format!("Attuned to {name}"),
+            Ok(()) => format!("Attuned to {name}, equip it (e) to use it"),
+            Err(e) => error_message(items, &e),
+        });
+    }
+
     fn change_quantity(&mut self, items: &ItemCatalog, inventory: &mut Inventory, change: i32) {
         let Some(entry) = self.selected_entry(inventory) else {
             return;
@@ -196,11 +213,26 @@ impl InventoryTab {
 
         self.render_table(table_area, buf, items, inventory);
 
-        let carried = format!(
-            " Carried: {}",
-            format_weight(total_weight(inventory, items))
-        );
-        Line::from(carried).bold().render(carried_area, buf);
+        let attuned = attuned_items(inventory);
+        let attuned_names: Vec<String> = attuned
+            .iter()
+            .map(|entry| item_name(items, &entry.item))
+            .collect();
+        Line::from(vec![
+            format!(
+                " Carried: {}",
+                format_weight(total_weight(inventory, items))
+            )
+            .bold(),
+            "   Attuned ".bold(),
+            format!("{}/{MAX_ATTUNED}", attuned.len()).bold(),
+            if attuned_names.is_empty() {
+                Span::default()
+            } else {
+                format!(": {}", attuned_names.join(", ")).into()
+            },
+        ])
+        .render(carried_area, buf);
 
         match &self.message {
             Some(message) => Line::from(format!(" {message}"))
@@ -209,9 +241,7 @@ impl InventoryTab {
             None => Line::from(format!(" {HELP}")).dim().render(help_area, buf),
         }
 
-        let selected = self
-            .selected_entry(inventory)
-            .map(|entry| entry.item.as_str());
+        let selected = self.selected_entry(inventory);
         render_details(details_area, buf, items, selected);
 
         if let Some(popup) = &mut self.popup {
@@ -227,7 +257,7 @@ impl InventoryTab {
         inventory: &Inventory,
     ) {
         use Constraint::*;
-        let header = Row::new(["EQ", "NAME", "QTY", "WEIGHT", "COST"].map(Cell::from))
+        let header = Row::new(["EQ", "AT", "NAME", "QTY", "WEIGHT", "COST"].map(Cell::from))
             .bold()
             .fg(tailwind::SLATE.c400);
 
@@ -238,8 +268,14 @@ impl InventoryTab {
                 Some(item) if is_equippable(item) => "[ ]",
                 _ => "",
             };
+            let attuned = match item {
+                _ if entry.attuned => "[x]",
+                Some(item) if requires_attunement(item) => "[ ]",
+                _ => "",
+            };
             Row::new([
                 Cell::from(equipped),
+                Cell::from(attuned),
                 Cell::from(item_name(items, &entry.item)),
                 Cell::from(Line::from(entry.quantity.to_string()).alignment(Alignment::Right)),
                 Cell::from(
@@ -261,11 +297,21 @@ impl InventoryTab {
             ])
         });
 
-        let table = Table::new(rows, [Length(3), Fill(1), Length(4), Length(7), Length(8)])
-            .header(header)
-            .block(tab_block(" Inventory "))
-            .row_highlight_style(Style::new().reversed())
-            .highlight_symbol("> ");
+        let table = Table::new(
+            rows,
+            [
+                Length(3),
+                Length(3),
+                Fill(1),
+                Length(4),
+                Length(7),
+                Length(8),
+            ],
+        )
+        .header(header)
+        .block(tab_block(" Inventory "))
+        .row_highlight_style(Style::new().reversed())
+        .highlight_symbol("> ");
 
         StatefulWidget::render(table, area, buf, &mut self.table_state);
     }
@@ -337,13 +383,19 @@ impl AddItemPopup {
     }
 }
 
-fn render_details(area: Rect, buf: &mut Buffer, items: &ItemCatalog, selected: Option<&str>) {
-    let Some(index) = selected else {
+fn render_details(
+    area: Rect,
+    buf: &mut Buffer,
+    items: &ItemCatalog,
+    selected: Option<&InventoryEntry>,
+) {
+    let Some(entry) = selected else {
         Paragraph::new("No item selected")
             .block(tab_block(" Details "))
             .render(area, buf);
         return;
     };
+    let index = entry.item.as_str();
     let Some(item) = items.get(index) else {
         Paragraph::new(format!("'{index}' is not in the item catalog."))
             .block(tab_block(" Unknown item "))
@@ -364,7 +416,7 @@ fn render_details(area: Rect, buf: &mut Buffer, items: &ItemCatalog, selected: O
                 lines.push(Line::from(summary.as_str()).italic());
                 desc = rest;
             }
-            magic_lines(&mut lines, magic);
+            magic_lines(&mut lines, magic, entry, items);
         }
         ItemKind::Other => {}
     }
@@ -467,7 +519,12 @@ fn weapon_lines<'a>(lines: &mut Vec<Line<'a>>, weapon: &'a WeaponStats) {
     }
 }
 
-fn magic_lines(lines: &mut Vec<Line<'_>>, magic: &MagicItemStats) {
+fn magic_lines(
+    lines: &mut Vec<Line<'_>>,
+    magic: &MagicItemStats,
+    entry: &InventoryEntry,
+    items: &ItemCatalog,
+) {
     let rarity = match magic.rarity.name {
         RarityLevel::Common => "Common",
         RarityLevel::Uncommon => "Uncommon",
@@ -479,8 +536,22 @@ fn magic_lines(lines: &mut Vec<Line<'_>>, magic: &MagicItemStats) {
     };
     lines.push(stat_line("Rarity", rarity.to_string()));
     if magic.requires_attunement {
-        lines.push(stat_line("Attunement", "Required".to_string()));
+        let attunement = if entry.attuned {
+            "Attuned"
+        } else {
+            "Required, not attuned"
+        };
+        lines.push(stat_line("Attunement", attunement.to_string()));
     }
+    if !items.get(&entry.item).is_some_and(is_equippable) {
+        return;
+    }
+    let status = match (is_active(entry, items), entry.equipped) {
+        (true, _) => "Active",
+        (false, false) => "Not active, equip it (e)",
+        (false, true) => "Not active, attune to it (t)",
+    };
+    lines.push(stat_line("Status", status.to_string()));
 }
 
 fn stat_line(label: &str, value: String) -> Line<'static> {
@@ -524,6 +595,12 @@ fn error_message(items: &ItemCatalog, error: &InventoryError) -> String {
     match error {
         InventoryError::NotEquippable(index) => {
             format!("{} can't be equipped", item_name(items, index))
+        }
+        InventoryError::NoAttunement(index) => {
+            format!("{} doesn't require attunement", item_name(items, index))
+        }
+        InventoryError::TooManyAttuned => {
+            format!("Already attuned to {MAX_ATTUNED} items, end one attunement (t) first")
         }
         other => other.to_string(),
     }

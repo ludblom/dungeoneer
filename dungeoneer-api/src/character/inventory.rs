@@ -11,6 +11,8 @@ pub enum InventoryError {
     UnknownItem(String),
     NotInInventory(String),
     NotEquippable(String),
+    NoAttunement(String),
+    TooManyAttuned,
     ZeroQuantity,
 }
 
@@ -20,12 +22,59 @@ impl fmt::Display for InventoryError {
             InventoryError::UnknownItem(item) => write!(f, "unknown item '{item}'"),
             InventoryError::NotInInventory(item) => write!(f, "'{item}' is not in the inventory"),
             InventoryError::NotEquippable(item) => write!(f, "'{item}' can't be equipped"),
+            InventoryError::NoAttunement(item) => write!(f, "'{item}' doesn't require attunement"),
+            InventoryError::TooManyAttuned => {
+                write!(f, "already attuned to {MAX_ATTUNED} items")
+            }
             InventoryError::ZeroQuantity => write!(f, "quantity must be at least 1"),
         }
     }
 }
 
 impl std::error::Error for InventoryError {}
+
+pub const MAX_ATTUNED: usize = 3;
+
+pub fn requires_attunement(item: &Item) -> bool {
+    item.magic().is_some_and(|m| m.requires_attunement)
+}
+
+pub fn attuned_items(inventory: &Inventory) -> Vec<&InventoryEntry> {
+    inventory.entries.iter().filter(|e| e.attuned).collect()
+}
+
+pub fn is_active(entry: &InventoryEntry, items: &ItemCatalog) -> bool {
+    let Some(item) = items.get(&entry.item) else {
+        return false;
+    };
+    entry.equipped && (entry.attuned || !requires_attunement(item))
+}
+
+pub fn set_attuned(
+    inventory: &mut Inventory,
+    items: &ItemCatalog,
+    index: &str,
+    attuned: bool,
+) -> Result<(), InventoryError> {
+    let entry = inventory
+        .get(index)
+        .ok_or_else(|| InventoryError::NotInInventory(index.to_string()))?;
+    let item = items
+        .get(index)
+        .ok_or_else(|| InventoryError::UnknownItem(index.to_string()))?;
+    if attuned && !entry.attuned {
+        if !requires_attunement(item) {
+            return Err(InventoryError::NoAttunement(index.to_string()));
+        }
+        if attuned_items(inventory).len() >= MAX_ATTUNED {
+            return Err(InventoryError::TooManyAttuned);
+        }
+    }
+    if let Some(entry) = inventory.get_mut(index) {
+        entry.attuned = attuned;
+    }
+    Ok(())
+}
 
 pub fn is_equippable(item: &Item) -> bool {
     match &item.kind {
@@ -165,6 +214,73 @@ mod tests {
 
     fn catalog() -> ItemCatalog {
         ItemCatalog::load().unwrap()
+    }
+
+    #[test]
+    fn attune_only_items_that_require_it() {
+        let items = catalog();
+        let mut inv = Inventory::default();
+        add_item(&mut inv, &items, "cloak-of-protection", 1).unwrap();
+        add_item(&mut inv, &items, "dagger", 1).unwrap();
+        set_attuned(&mut inv, &items, "cloak-of-protection", true).unwrap();
+        assert!(inv.get("cloak-of-protection").unwrap().attuned);
+        assert_eq!(
+            set_attuned(&mut inv, &items, "dagger", true),
+            Err(InventoryError::NoAttunement("dagger".to_string()))
+        );
+        assert_eq!(
+            set_attuned(&mut inv, &items, "ring-of-protection", true),
+            Err(InventoryError::NotInInventory(
+                "ring-of-protection".to_string()
+            ))
+        );
+        set_attuned(&mut inv, &items, "cloak-of-protection", false).unwrap();
+        assert!(attuned_items(&inv).is_empty());
+    }
+
+    #[test]
+    fn at_most_three_attuned() {
+        let items = catalog();
+        let mut inv = Inventory::default();
+        let magic = [
+            "cloak-of-protection",
+            "ring-of-protection",
+            "bracers-of-defense",
+            "staff-of-fire",
+        ];
+        for index in magic {
+            add_item(&mut inv, &items, index, 1).unwrap();
+        }
+        for index in &magic[..3] {
+            set_attuned(&mut inv, &items, index, true).unwrap();
+        }
+        assert_eq!(
+            set_attuned(&mut inv, &items, "staff-of-fire", true),
+            Err(InventoryError::TooManyAttuned)
+        );
+        set_attuned(&mut inv, &items, "cloak-of-protection", true).unwrap();
+        set_attuned(&mut inv, &items, "cloak-of-protection", false).unwrap();
+        set_attuned(&mut inv, &items, "staff-of-fire", true).unwrap();
+        assert_eq!(attuned_items(&inv).len(), 3);
+    }
+
+    #[test]
+    fn active_needs_equipped_and_attuned() {
+        let items = catalog();
+        let mut inv = Inventory::default();
+        add_item(&mut inv, &items, "cloak-of-protection", 1).unwrap();
+        add_item(&mut inv, &items, "chain-mail", 1).unwrap();
+        let active = |inv: &Inventory, index: &str| is_active(inv.get(index).unwrap(), &items);
+        assert!(!active(&inv, "cloak-of-protection"));
+        set_equipped(&mut inv, &items, "cloak-of-protection", true).unwrap();
+        assert!(!active(&inv, "cloak-of-protection"));
+        set_attuned(&mut inv, &items, "cloak-of-protection", true).unwrap();
+        assert!(active(&inv, "cloak-of-protection"));
+        set_equipped(&mut inv, &items, "cloak-of-protection", false).unwrap();
+        assert!(!active(&inv, "cloak-of-protection"));
+        assert!(!active(&inv, "chain-mail"));
+        set_equipped(&mut inv, &items, "chain-mail", true).unwrap();
+        assert!(active(&inv, "chain-mail"));
     }
 
     #[test]
