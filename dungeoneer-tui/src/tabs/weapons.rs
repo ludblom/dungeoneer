@@ -12,11 +12,11 @@ use crate::tabs::overview::{abbreviation, signed};
 const HELP: &str = "j/k move · : command · h/l tabs · q quit";
 
 #[derive(Default)]
-pub struct AttackTab {
+pub struct WeaponsTab {
     table_state: TableState,
 }
 
-impl AttackTab {
+impl WeaponsTab {
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
         let step = match key.code {
             KeyCode::Char('j') | KeyCode::Down => 1,
@@ -74,7 +74,7 @@ impl AttackTab {
         rows: &[Result<Attack, WeaponError>],
     ) {
         use Constraint::*;
-        let header = Row::new(["ATTACK", "RANGE", "HIT", "DAMAGE", "TYPE"].map(Cell::from))
+        let header = Row::new(["WEAPON", "RANGE", "HIT", "DAMAGE", "TYPE"].map(Cell::from))
             .bold()
             .fg(tailwind::SLATE.c400);
         let rows = rows.iter().map(|row| match row {
@@ -103,7 +103,7 @@ impl AttackTab {
         let table = Table::new(rows, [Fill(2), Length(14), Length(4), Fill(1), Length(12)])
             .column_spacing(2)
             .header(header)
-            .block(tab_block(" Attacks "))
+            .block(tab_block(" Weapons "))
             .row_highlight_style(Style::new().reversed())
             .highlight_symbol("> ");
         StatefulWidget::render(table, area, buf, &mut self.table_state);

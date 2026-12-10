@@ -14,10 +14,10 @@ use ratatui::DefaultTerminal;
 use strum::IntoEnumIterator;
 
 use crate::command::{CommandAction, CommandContext, CommandLine};
-use crate::tabs::attack::AttackTab;
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
 use crate::tabs::spells::SpellsTab;
+use crate::tabs::weapons::WeaponsTab;
 use crate::tabs::SelectedTab;
 
 /// How often unsaved changes are written to the save file.
@@ -29,7 +29,7 @@ pub struct App {
     catalog: Catalog,
     character: Character,
     overview_tab: OverviewTab,
-    attack_tab: AttackTab,
+    weapons_tab: WeaponsTab,
     spells_tab: SpellsTab,
     inventory_tab: InventoryTab,
     command_line: CommandLine,
@@ -60,7 +60,7 @@ impl App {
             state: AppState::Running,
             selected_tab: SelectedTab::default(),
             overview_tab: OverviewTab::default(),
-            attack_tab: AttackTab::default(),
+            weapons_tab: WeaponsTab::default(),
             spells_tab: SpellsTab::default(),
             inventory_tab: InventoryTab::new(&character.inventory),
             command_line: CommandLine::default(),
@@ -156,7 +156,7 @@ impl App {
             return;
         }
 
-        if self.selected_tab == SelectedTab::Attack && self.attack_tab.handle_key(key) {
+        if self.selected_tab == SelectedTab::Weapons && self.weapons_tab.handle_key(key) {
             return;
         }
 
@@ -226,8 +226,8 @@ impl App {
                 self.overview_tab
                     .render(inner_area, buf, &self.catalog, &self.character)
             }
-            SelectedTab::Attack => {
-                self.attack_tab
+            SelectedTab::Weapons => {
+                self.weapons_tab
                     .render(inner_area, buf, &self.catalog, &self.character)
             }
             SelectedTab::Spells => {
