@@ -14,7 +14,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 const HELP: &str =
-    "j/k move · e equip · t attune · +/- qty · d remove · a add item · h/l tabs · q quit";
+    "j/k move · e equip · t attune · +/- qty · d remove · a add · : command · h/l tabs · q quit";
 const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Esc close";
 
 pub struct InventoryTab {

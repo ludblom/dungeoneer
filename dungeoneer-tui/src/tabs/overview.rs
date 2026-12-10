@@ -17,7 +17,7 @@ use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
-const HELP: &str = "- damage · + heal · t temp HP · h/l tabs · q quit";
+const HELP: &str = "- damage · + heal · t temp HP · : command · h/l tabs · q quit";
 const POPUP_HELP: &str = "type a number · Enter apply · Esc cancel";
 const MISSING: &str = "—";
 const PROFICIENT: &str = "●";
@@ -35,7 +35,7 @@ struct HitPointPopup {
 }
 
 #[derive(Clone, Copy)]
-enum HitPointAction {
+pub enum HitPointAction {
     Damage,
     Heal,
     Temporary,
@@ -94,32 +94,8 @@ impl OverviewTab {
         let Ok(amount) = popup.amount.parse::<u32>() else {
             return;
         };
-        let scores = ability_scores(character, &catalog.races, &catalog.classes)
-            .unwrap_or(character.base_scores);
-        let Ok(max) = max_hit_points(character, &catalog.races, &catalog.classes, &scores) else {
-            self.message = Some("Max HP is unknown, check the class in the save file".to_string());
-            return;
-        };
-        let hit_points = &mut character.hit_points;
-        self.message = Some(match popup.action {
-            HitPointAction::Damage => {
-                take_damage(hit_points, amount, max);
-                format!("Took {amount} damage")
-            }
-            HitPointAction::Heal => {
-                heal(hit_points, amount, max);
-                format!("Healed {amount} HP")
-            }
-            HitPointAction::Temporary => {
-                let before = hit_points.temporary;
-                gain_temporary(hit_points, amount);
-                if hit_points.temporary == amount {
-                    format!("Gained {amount} temporary HP")
-                } else {
-                    format!("Kept {before} temporary HP, they don't stack")
-                }
-            }
-        });
+        self.message =
+            Some(change_hit_points(popup.action, amount, catalog, character).unwrap_or_else(|e| e));
     }
 
     pub fn render(&self, area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
@@ -138,6 +114,38 @@ impl OverviewTab {
             popup.render(area, buf);
         }
     }
+}
+
+pub fn change_hit_points(
+    action: HitPointAction,
+    amount: u32,
+    catalog: &Catalog,
+    character: &mut Character,
+) -> Result<String, String> {
+    let scores = ability_scores(character, &catalog.races, &catalog.classes)
+        .unwrap_or(character.base_scores);
+    let max = max_hit_points(character, &catalog.races, &catalog.classes, &scores)
+        .map_err(|_| "Max HP is unknown, check the class in the save file".to_string())?;
+    let hit_points = &mut character.hit_points;
+    Ok(match action {
+        HitPointAction::Damage => {
+            take_damage(hit_points, amount, max);
+            format!("Took {amount} damage")
+        }
+        HitPointAction::Heal => {
+            heal(hit_points, amount, max);
+            format!("Healed {amount} HP")
+        }
+        HitPointAction::Temporary => {
+            let before = hit_points.temporary;
+            gain_temporary(hit_points, amount);
+            if hit_points.temporary == amount {
+                format!("Gained {amount} temporary HP")
+            } else {
+                format!("Kept {before} temporary HP, they don't stack")
+            }
+        }
+    })
 }
 
 impl HitPointPopup {

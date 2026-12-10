@@ -13,6 +13,7 @@ use ratatui::widgets::Tabs;
 use ratatui::DefaultTerminal;
 use strum::IntoEnumIterator;
 
+use crate::command::{CommandAction, CommandContext, CommandLine};
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
 use crate::tabs::SelectedTab;
@@ -27,6 +28,7 @@ pub struct App {
     character: Character,
     overview_tab: OverviewTab,
     inventory_tab: InventoryTab,
+    command_line: CommandLine,
     autosave: Autosave,
 }
 
@@ -55,6 +57,7 @@ impl App {
             selected_tab: SelectedTab::default(),
             overview_tab: OverviewTab::default(),
             inventory_tab: InventoryTab::new(&character.inventory),
+            command_line: CommandLine::default(),
             catalog,
             autosave: Autosave {
                 path: save_path,
@@ -69,7 +72,11 @@ impl App {
 
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         while self.state == AppState::Running {
-            terminal.draw(|frame| self.render(frame.area(), frame.buffer_mut()))?;
+            terminal.draw(|frame| {
+                if let Some(cursor) = self.render(frame.area(), frame.buffer_mut()) {
+                    frame.set_cursor_position(cursor);
+                }
+            })?;
 
             // Wait for a key, but at most until the next autosave check.
             let timeout = AUTOSAVE_INTERVAL.saturating_sub(self.autosave.last_check.elapsed());
@@ -124,6 +131,17 @@ impl App {
     fn handle_key(&mut self, key: KeyEvent) {
         self.autosave.show_saved = false;
 
+        if self.command_line.is_active() {
+            let mut context = CommandContext {
+                catalog: &self.catalog,
+                character: &mut self.character,
+            };
+            if let Some(CommandAction::Quit) = self.command_line.handle_key(key, &mut context) {
+                self.quit();
+            }
+            return;
+        }
+
         if self.selected_tab == SelectedTab::Overview
             && self
                 .overview_tab
@@ -147,6 +165,7 @@ impl App {
             Char('l') | Right => self.next_tab(),
             Char('h') | Left => self.previous_tab(),
             Char('q') | Esc => self.quit(),
+            Char(':') => self.command_line.open(),
             Char('1') => self.tab_n(0),
             Char('2') => self.tab_n(1),
             Char('3') => self.tab_n(2),
@@ -173,10 +192,10 @@ impl App {
         self.state = AppState::Quitting;
     }
 
-    fn render(&mut self, area: Rect, buf: &mut Buffer) {
+    fn render(&mut self, area: Rect, buf: &mut Buffer) -> Option<Position> {
         use Constraint::*;
-        let vertical = Layout::vertical([Length(1), Min(0)]);
-        let [header_area, inner_area] = vertical.areas(area);
+        let vertical = Layout::vertical([Length(1), Min(0), Length(1)]);
+        let [header_area, inner_area, command_area] = vertical.areas(area);
 
         let horizontal = Layout::horizontal([Min(0), Length(20)]);
         let [tabs_area, title_area] = horizontal.areas(header_area);
@@ -196,10 +215,11 @@ impl App {
             ),
             tab => tab.render(inner_area, buf),
         }
-        self.render_saved_notice(inner_area, buf);
+        self.render_saved_notice(command_area, buf);
+        self.command_line.render(command_area, buf)
     }
 
-    /// Draws "Changes saved." in the bottom right corner, on top of the tab.
+    /// Draws "Changes saved." in the bottom right corner, next to the command line.
     fn render_saved_notice(&self, area: Rect, buf: &mut Buffer) {
         if !self.autosave.show_saved {
             return;

@@ -103,3 +103,56 @@ impl Dices {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Die {
+    D4,
+    D6,
+    D8,
+    D10,
+    D12,
+    D20,
+    D100,
+}
+
+impl Die {
+    pub const ALL: [Die; 7] = [
+        Die::D4,
+        Die::D6,
+        Die::D8,
+        Die::D10,
+        Die::D12,
+        Die::D20,
+        Die::D100,
+    ];
+
+    pub fn sides(&self) -> u32 {
+        match self {
+            Die::D4 => 4,
+            Die::D6 => 6,
+            Die::D8 => 8,
+            Die::D10 => 10,
+            Die::D12 => 12,
+            Die::D20 => 20,
+            Die::D100 => 100,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiceTerm {
+    Dice { count: u32, die: Die },
+    Modifier(i64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RolledTerm {
+    pub term: DiceTerm,
+    pub rolls: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollResult {
+    pub terms: Vec<RolledTerm>,
+    pub total: i64,
+}
