@@ -50,6 +50,7 @@ mod tests {
             hit_points: HitPoints {
                 damage_taken: 12,
                 temporary: 4,
+                ..Default::default()
             },
             expended_slots: ExpendedSlots {
                 spell_slots: [2, 1, 0, 0, 0, 0, 0, 0, 0],

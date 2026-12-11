@@ -2,7 +2,7 @@ use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::ability::ability_modifier;
 use dungeoneer_api::character::class::{class_name, selected_subclass, subclass_name, ClassError};
 use dungeoneer_api::character::hit_points::{
-    current_hit_points, gain_temporary, heal, max_hit_points, take_damage,
+    current_hit_points, death_state, gain_temporary, heal, max_hit_points, take_damage,
 };
 use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
@@ -12,6 +12,7 @@ use dungeoneer_api::character::{
 };
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::defense::Defense;
+use dungeoneer_types::character::hit_points::{DeathSaves, DeathState};
 use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
 use dungeoneer_types::character::Proficiencies;
@@ -133,8 +134,17 @@ pub fn change_hit_points(
     let hit_points = &mut character.hit_points;
     Ok(match action {
         HitPointAction::Damage => {
+            let was_dying = death_state(hit_points, max).is_some();
             take_damage(hit_points, amount, max);
-            format!("Took {amount} damage")
+            match death_state(hit_points, max) {
+                Some(DeathState::Dead) => format!("Took {amount} damage, you are dead"),
+                Some(DeathState::Dying(saves)) if was_dying => format!(
+                    "Took {amount} damage, death save failures: {}/3",
+                    saves.failures
+                ),
+                Some(_) => format!("Took {amount} damage, you are down! Roll with :DeathRoll"),
+                None => format!("Took {amount} damage"),
+            }
         }
         HitPointAction::Heal => {
             heal(hit_points, amount, max);
@@ -298,7 +308,7 @@ fn render_combat(
             signed(proficiency_bonus(character_level(character))),
         ),
         Row::new([
-            Cell::from("HP").fg(tailwind::SLATE.c400),
+            Cell::from(hit_point_label(catalog, character, scores)).fg(tailwind::SLATE.c400),
             hit_point_cell(catalog, character, scores),
             Cell::from("Initiative").fg(tailwind::SLATE.c400),
             right_aligned(signed(initiative(scores))).bold(),
@@ -473,6 +483,22 @@ fn defense_line(letter: &'static str, color: Color, text: String) -> Line<'stati
     ])
 }
 
+fn hit_point_label(
+    catalog: &Catalog,
+    character: &Character,
+    scores: &AbilityScores,
+) -> &'static str {
+    let dying = max_hit_points(character, &catalog.races, &catalog.classes, scores)
+        .ok()
+        .and_then(|max| death_state(&character.hit_points, max))
+        .is_some();
+    if dying {
+        "Death"
+    } else {
+        "HP"
+    }
+}
+
 fn hit_point_cell(
     catalog: &Catalog,
     character: &Character,
@@ -481,6 +507,20 @@ fn hit_point_cell(
     let Ok(max) = max_hit_points(character, &catalog.races, &catalog.classes, scores) else {
         return right_aligned(format!("{MISSING} / {MISSING}"));
     };
+    match death_state(&character.hit_points, max) {
+        Some(DeathState::Dying(saves)) => return death_save_cell(saves),
+        Some(DeathState::Stable) => {
+            return right_aligned("Stable".to_string())
+                .bold()
+                .fg(tailwind::GREEN.c400)
+        }
+        Some(DeathState::Dead) => {
+            return right_aligned("Dead".to_string())
+                .bold()
+                .fg(tailwind::RED.c500)
+        }
+        None => {}
+    }
     let current = current_hit_points(&character.hit_points, max);
     let color = if current * 4 <= max {
         tailwind::RED.c400
@@ -490,6 +530,22 @@ fn hit_point_cell(
         tailwind::GREEN.c400
     };
     right_aligned(format!("{current}/{max}")).bold().fg(color)
+}
+
+fn death_save_cell(saves: DeathSaves) -> Cell<'static> {
+    let marks = |count: u8, color: Color| {
+        (0..3).map(move |i| {
+            if i < count {
+                PROFICIENT.fg(color)
+            } else {
+                NOT_PROFICIENT.fg(tailwind::SLATE.c500)
+            }
+        })
+    };
+    let mut spans: Vec<Span<'static>> = marks(saves.successes, tailwind::GREEN.c400).collect();
+    spans.push(" ".into());
+    spans.extend(marks(saves.failures, tailwind::RED.c400));
+    Cell::from(Line::from(spans).right_aligned())
 }
 
 fn stat_row(

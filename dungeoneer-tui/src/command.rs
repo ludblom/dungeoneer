@@ -11,8 +11,11 @@ use crate::message::MESSAGE_DURATION;
 use crate::tabs::inventory::{centered, tab_block};
 use crate::tabs::overview::{change_hit_points, HitPointAction};
 use dungeoneer_api::character::ability_scores;
+use dungeoneer_api::character::hit_points::{death_save, max_hit_points};
 use dungeoneer_api::character::money::change_coins;
 use dungeoneer_api::character::rest::{long_rest, short_rest};
+use dungeoneer_api::dice::roll_d20;
+use dungeoneer_types::character::hit_points::DeathSaveOutcome;
 use dungeoneer_types::character::money::CoinUnit;
 
 pub struct CommandContext<'a> {
@@ -77,6 +80,11 @@ const COMMANDS: &[Command] = &[
         names: &["Temp"],
         usage: "Temp 8",
         run: temp,
+    },
+    Command {
+        names: &["DeathRoll"],
+        usage: "DeathRoll  or  DeathRoll 14",
+        run: death_roll,
     },
     Command {
         names: &["LongRest"],
@@ -477,6 +485,43 @@ fn hit_points(
     Ok(Output::Message(Line::from(message)))
 }
 
+fn death_roll(args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
+    let roll = match args.trim() {
+        "" => roll_d20(),
+        typed => typed
+            .parse::<i64>()
+            .map_err(|_| "DeathRoll: expected a d20 roll, e.g. :DeathRoll 14".to_string())?,
+    };
+    let catalog = context.catalog;
+    let character = &mut *context.character;
+    let scores = ability_scores(character, &catalog.races, &catalog.classes)
+        .unwrap_or(character.base_scores);
+    let max = max_hit_points(character, &catalog.races, &catalog.classes, &scores)
+        .map_err(|_| "DeathRoll: max HP is unknown, check the class in the save file")?;
+    let hit_points = &mut character.hit_points;
+    let outcome = death_save(hit_points, roll, max).map_err(|e| format!("DeathRoll: {e}"))?;
+    let saves = hit_points.death_saves;
+    let message = match outcome {
+        DeathSaveOutcome::BackOnYourFeet => {
+            "DeathRoll: natural 20! You are back with 1 HP".to_string()
+        }
+        DeathSaveOutcome::Success if saves.successes >= 3 => {
+            format!("DeathRoll: rolled {roll}, success, you are stable")
+        }
+        DeathSaveOutcome::Success => {
+            format!("DeathRoll: rolled {roll}, success ({}/3)", saves.successes)
+        }
+        _ if saves.failures >= 3 => format!("DeathRoll: rolled {roll}, you are dead"),
+        DeathSaveOutcome::TwoFailures => {
+            format!("DeathRoll: natural 1, two failures ({}/3)", saves.failures)
+        }
+        DeathSaveOutcome::Failure => {
+            format!("DeathRoll: rolled {roll}, failure ({}/3)", saves.failures)
+        }
+    };
+    Ok(Output::Message(Line::from(message)))
+}
+
 fn long_rest_command(_args: &str, context: &mut CommandContext<'_>) -> Result<Output, String> {
     long_rest(context.character);
     Ok(Output::Message(Line::from(
@@ -572,6 +617,7 @@ mod tests {
                 "Damage",
                 "Heal",
                 "Temp",
+                "DeathRoll",
                 "LongRest",
                 "ShortRest",
                 "Help",

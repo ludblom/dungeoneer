@@ -1,12 +1,37 @@
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::class::ClassSelection;
-use dungeoneer_types::character::hit_points::HitPoints;
+use std::fmt;
+
+use dungeoneer_types::character::hit_points::{
+    DeathSaveOutcome, DeathSaves, DeathState, HitPoints,
+};
 use dungeoneer_types::character::Character;
 
 use crate::catalog::{ClassCatalog, RaceCatalog};
 use crate::character::ability::ability_modifier;
 use crate::character::class::{class_selections, selected_class, selected_subclass, ClassError};
 use crate::character::race::racial_traits;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeathSaveError {
+    NotDying,
+    Stable,
+    Dead,
+    InvalidRoll(i64),
+}
+
+impl fmt::Display for DeathSaveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DeathSaveError::NotDying => write!(f, "you are not at 0 HP"),
+            DeathSaveError::Stable => write!(f, "you are stable, no more death saves needed"),
+            DeathSaveError::Dead => write!(f, "you are dead"),
+            DeathSaveError::InvalidRoll(roll) => write!(f, "{roll} is not a d20 roll (1-20)"),
+        }
+    }
+}
+
+impl std::error::Error for DeathSaveError {}
 
 pub fn max_hit_points(
     character: &Character,
@@ -71,16 +96,74 @@ pub fn current_hit_points(hit_points: &HitPoints, max: i64) -> i64 {
 pub fn take_damage(hit_points: &mut HitPoints, amount: u32, max: i64) {
     let absorbed = amount.min(hit_points.temporary);
     hit_points.temporary -= absorbed;
+    let damage = amount - absorbed;
     let max = u32::try_from(max).unwrap_or(0);
-    hit_points.damage_taken = hit_points
-        .damage_taken
-        .saturating_add(amount - absorbed)
-        .min(max);
+    let current = max.saturating_sub(hit_points.damage_taken);
+    let saves = &mut hit_points.death_saves;
+    if damage >= current + max {
+        saves.failures = 3;
+    } else if current == 0 && damage > 0 && saves.failures < 3 {
+        if saves.successes >= 3 {
+            *saves = DeathSaves::default();
+        }
+        saves.failures += 1;
+    }
+    hit_points.damage_taken = hit_points.damage_taken.saturating_add(damage).min(max);
 }
 
 pub fn heal(hit_points: &mut HitPoints, amount: u32, max: i64) {
     let max = u32::try_from(max).unwrap_or(0);
     hit_points.damage_taken = hit_points.damage_taken.min(max).saturating_sub(amount);
+    if amount > 0 {
+        hit_points.death_saves = DeathSaves::default();
+    }
+}
+
+pub fn death_state(hit_points: &HitPoints, max: i64) -> Option<DeathState> {
+    let saves = hit_points.death_saves;
+    if saves.failures >= 3 {
+        Some(DeathState::Dead)
+    } else if current_hit_points(hit_points, max) > 0 {
+        None
+    } else if saves.successes >= 3 {
+        Some(DeathState::Stable)
+    } else {
+        Some(DeathState::Dying(saves))
+    }
+}
+
+pub fn death_save(
+    hit_points: &mut HitPoints,
+    roll: i64,
+    max: i64,
+) -> Result<DeathSaveOutcome, DeathSaveError> {
+    if !(1..=20).contains(&roll) {
+        return Err(DeathSaveError::InvalidRoll(roll));
+    }
+    let saves = match death_state(hit_points, max) {
+        None => return Err(DeathSaveError::NotDying),
+        Some(DeathState::Stable) => return Err(DeathSaveError::Stable),
+        Some(DeathState::Dead) => return Err(DeathSaveError::Dead),
+        Some(DeathState::Dying(_)) => &mut hit_points.death_saves,
+    };
+    Ok(match roll {
+        20 => {
+            heal(hit_points, 1, max);
+            DeathSaveOutcome::BackOnYourFeet
+        }
+        1 => {
+            saves.failures = (saves.failures + 2).min(3);
+            DeathSaveOutcome::TwoFailures
+        }
+        10.. => {
+            saves.successes += 1;
+            DeathSaveOutcome::Success
+        }
+        _ => {
+            saves.failures += 1;
+            DeathSaveOutcome::Failure
+        }
+    })
 }
 
 pub fn gain_temporary(hit_points: &mut HitPoints, amount: u32) {
@@ -249,7 +332,8 @@ mod tests {
             hp,
             HitPoints {
                 damage_taken: 3,
-                temporary: 0
+                temporary: 0,
+                ..Default::default()
             }
         );
         assert_eq!(current_hit_points(&hp, 20), 17);
@@ -267,5 +351,102 @@ mod tests {
         hp.damage_taken = 30;
         heal(&mut hp, 4, 20);
         assert_eq!(current_hit_points(&hp, 20), 4);
+    }
+
+    fn dying() -> HitPoints {
+        let mut hp = HitPoints::default();
+        take_damage(&mut hp, 20, 20);
+        hp
+    }
+
+    fn saves(successes: u8, failures: u8) -> Option<DeathState> {
+        Some(DeathState::Dying(DeathSaves {
+            successes,
+            failures,
+        }))
+    }
+
+    #[test]
+    fn death_saves_only_at_zero_hit_points() {
+        let mut hp = HitPoints::default();
+        assert_eq!(death_state(&hp, 20), None);
+        assert_eq!(death_save(&mut hp, 15, 20), Err(DeathSaveError::NotDying));
+        let mut hp = dying();
+        assert_eq!(death_state(&hp, 20), saves(0, 0));
+        assert_eq!(
+            death_save(&mut hp, 21, 20),
+            Err(DeathSaveError::InvalidRoll(21))
+        );
+    }
+
+    #[test]
+    fn three_successes_make_you_stable() {
+        let mut hp = dying();
+        assert_eq!(death_save(&mut hp, 10, 20), Ok(DeathSaveOutcome::Success));
+        assert_eq!(death_save(&mut hp, 9, 20), Ok(DeathSaveOutcome::Failure));
+        assert_eq!(death_state(&hp, 20), saves(1, 1));
+        death_save(&mut hp, 14, 20).unwrap();
+        death_save(&mut hp, 19, 20).unwrap();
+        assert_eq!(death_state(&hp, 20), Some(DeathState::Stable));
+        assert_eq!(death_save(&mut hp, 15, 20), Err(DeathSaveError::Stable));
+    }
+
+    #[test]
+    fn three_failures_and_you_are_dead() {
+        let mut hp = dying();
+        death_save(&mut hp, 5, 20).unwrap();
+        assert_eq!(
+            death_save(&mut hp, 1, 20),
+            Ok(DeathSaveOutcome::TwoFailures)
+        );
+        assert_eq!(death_state(&hp, 20), Some(DeathState::Dead));
+        assert_eq!(death_save(&mut hp, 15, 20), Err(DeathSaveError::Dead));
+    }
+
+    #[test]
+    fn a_natural_twenty_gets_you_back_up() {
+        let mut hp = dying();
+        death_save(&mut hp, 3, 20).unwrap();
+        assert_eq!(
+            death_save(&mut hp, 20, 20),
+            Ok(DeathSaveOutcome::BackOnYourFeet)
+        );
+        assert_eq!(current_hit_points(&hp, 20), 1);
+        assert_eq!(hp.death_saves, DeathSaves::default());
+    }
+
+    #[test]
+    fn damage_at_zero_is_a_failure() {
+        let mut hp = dying();
+        take_damage(&mut hp, 3, 20);
+        assert_eq!(death_state(&hp, 20), saves(0, 1));
+        for roll in [10, 10, 10] {
+            death_save(&mut hp, roll, 20).unwrap();
+        }
+        take_damage(&mut hp, 3, 20);
+        assert_eq!(death_state(&hp, 20), saves(0, 1));
+    }
+
+    #[test]
+    fn massive_damage_kills_outright() {
+        let mut hp = HitPoints::default();
+        take_damage(&mut hp, 39, 20);
+        assert_eq!(death_state(&hp, 20), saves(0, 0));
+        let mut hp = HitPoints::default();
+        take_damage(&mut hp, 40, 20);
+        assert_eq!(death_state(&hp, 20), Some(DeathState::Dead));
+        let mut hp = dying();
+        take_damage(&mut hp, 20, 20);
+        assert_eq!(death_state(&hp, 20), Some(DeathState::Dead));
+    }
+
+    #[test]
+    fn healing_clears_death_saves() {
+        let mut hp = dying();
+        death_save(&mut hp, 2, 20).unwrap();
+        death_save(&mut hp, 2, 20).unwrap();
+        heal(&mut hp, 3, 20);
+        assert_eq!(death_state(&hp, 20), None);
+        assert_eq!(hp.death_saves, DeathSaves::default());
     }
 }
