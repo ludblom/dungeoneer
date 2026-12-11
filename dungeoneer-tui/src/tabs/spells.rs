@@ -121,6 +121,10 @@ impl SpellsTab {
                     SpellSource::AlwaysPrepared => {
                         Err(format!("{name} is always prepared by your subclass"))
                     }
+                    SpellSource::Prepared => Err(format!(
+                        "{} prepare from their class list, use a to prepare a spell or d to drop {name}",
+                        class_name(catalog, &class)
+                    )),
                     _ => set_prepared(
                         character,
                         &class,
@@ -747,7 +751,7 @@ fn spell_error(catalog: &Catalog, error: &SpellError) -> String {
             format!("{} is always prepared by your subclass", name(spell))
         }
         SpellError::NothingToPrepare(class) => format!(
-            "{}s know their spells and don't prepare them",
+            "{} know their spells and don't prepare them",
             class_name(catalog, class)
         ),
         SpellError::TooMany { .. } => capitalize(&error.to_string()),
