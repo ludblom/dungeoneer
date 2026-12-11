@@ -2,13 +2,14 @@ use serde::de::value::{Error, StrDeserializer};
 use serde::Deserialize;
 
 use dungeoneer_types::character::ability::Ability;
+use dungeoneer_types::character::class::SkillChoice;
 use dungeoneer_types::character::class::{Class, ClassSelection, ProficiencyOption, Subclass};
 use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
+use dungeoneer_types::equipment::armor::UnarmoredDefense;
 use dungeoneer_types::srd::Choice;
 
 use crate::catalog::ClassCatalog;
-use crate::equipment::armor::UnarmoredDefense;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassError {
@@ -206,12 +207,6 @@ pub fn class_skills(
         }
     }
     Ok(chosen.clone())
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillChoice {
-    pub choose: usize,
-    pub options: Vec<Skill>,
 }
 
 pub fn skill_choice(class: &Class) -> Option<SkillChoice> {

@@ -1,14 +1,9 @@
 use dungeoneer_types::character::inventory::Inventory;
+use dungeoneer_types::equipment::armor::UnarmoredDefense;
+use dungeoneer_types::equipment::magic_items::ItemBonuses;
 
 use crate::catalog::ItemCatalog;
 use crate::character::inventory::{equipped_armor, is_active};
-use crate::equipment::armor::UnarmoredDefense;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ItemBonuses {
-    pub armor_class: i64,
-    pub saving_throws: i64,
-}
 
 pub fn item_bonuses(inventory: &Inventory, items: &ItemCatalog) -> ItemBonuses {
     let (body, shield) = equipped_armor(inventory, items);

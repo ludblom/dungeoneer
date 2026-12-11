@@ -151,3 +151,9 @@ pub struct ClassSelection {
     #[serde(default)]
     pub spells: SpellChoices,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillChoice {
+    pub choose: usize,
+    pub options: Vec<Skill>,
+}

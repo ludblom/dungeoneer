@@ -3,9 +3,10 @@ use std::fmt;
 use dungeoneer_types::character::inventory::{Inventory, InventoryEntry};
 use dungeoneer_types::equipment::armor::{ArmorCategory, ArmorStats};
 use dungeoneer_types::equipment::item::{Item, ItemKind};
+use dungeoneer_types::equipment::weapons::BaseWeapon;
 
 use crate::catalog::ItemCatalog;
-use crate::equipment::weapons::{base_weapon, base_weapon_choices, BaseWeapon};
+use crate::equipment::weapons::{base_weapon, base_weapon_choices};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InventoryError {

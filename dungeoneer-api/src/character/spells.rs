@@ -2,6 +2,9 @@ use std::fmt;
 
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::class::ClassSelection;
+use dungeoneer_types::character::spellcasting::{
+    CharacterSpell, Preparation, SlotKind, SpellFrom, SpellHit, SpellLimits, SpellList, SpellSource,
+};
 use dungeoneer_types::character::spellcasting::{SpellChoices, SpellOrigin};
 use dungeoneer_types::character::Character;
 use dungeoneer_types::spell::Spell;
@@ -11,16 +14,8 @@ use crate::character::ability::ability_modifier;
 use crate::character::class::selected_subclass;
 use crate::character::spellcasting::{
     casting, class_slots, expend_slot, is_pact_magic, level_spellcasting, spell_slots, SlotError,
-    SlotKind,
 };
 use crate::character::{character_level, proficiency_bonus};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Preparation {
-    Known,
-    Prepared,
-    Spellbook,
-}
 
 pub fn preparation(class: &str) -> Preparation {
     match class {
@@ -42,23 +37,6 @@ fn subclass_spells(subclass: &str) -> Option<SubclassSpells> {
         "life" | "devotion" => Some(SubclassSpells::AlwaysPrepared),
         _ => None,
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SpellList {
-    Cantrips,
-    Known,
-    Spellbook,
-    Prepared,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SpellLimits {
-    pub preparation: Preparation,
-    pub max_level: u32,
-    pub cantrips: u32,
-    pub known: Option<u32>,
-    pub prepared: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -361,35 +339,11 @@ pub fn set_prepared(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SpellSource {
-    Cantrip,
-    Known,
-    Spellbook,
-    Prepared,
-    AlwaysPrepared,
-    Granted,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpellFrom {
-    Class(String),
-    Grant(SpellOrigin),
-}
-
-impl SpellFrom {
-    fn sort_key(&self) -> &str {
-        match self {
-            SpellFrom::Class(class) => class,
-            SpellFrom::Grant(SpellOrigin::Race(name) | SpellOrigin::Other(name)) => name,
-        }
+fn sort_key(from: &SpellFrom) -> &str {
+    match from {
+        SpellFrom::Class(class) => class,
+        SpellFrom::Grant(SpellOrigin::Race(name) | SpellOrigin::Other(name)) => name,
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SpellHit {
-    Attack(i64),
-    Save { ability: Ability, dc: i64 },
 }
 
 pub fn spell_attack_bonus(character: &Character, scores: &AbilityScores, ability: Ability) -> i64 {
@@ -415,16 +369,6 @@ pub fn spell_hit(
         ability: save.ability,
         dc: spell_save_dc(character, scores, ability),
     })
-}
-
-#[derive(Debug, Clone)]
-pub struct CharacterSpell<'a> {
-    pub spell: &'a Spell,
-    pub from: SpellFrom,
-    pub source: SpellSource,
-    pub castable: bool,
-    pub ability: Ability,
-    pub hit: Option<SpellHit>,
 }
 
 pub fn character_spells<'a>(
@@ -497,10 +441,10 @@ pub fn character_spells<'a>(
         }
     }
     found.sort_by(|a, b| {
-        (a.spell.level, &a.spell.name, a.from.sort_key()).cmp(&(
+        (a.spell.level, &a.spell.name, sort_key(&a.from)).cmp(&(
             b.spell.level,
             &b.spell.name,
-            b.from.sort_key(),
+            sort_key(&b.from),
         ))
     });
     found

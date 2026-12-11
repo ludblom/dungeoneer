@@ -8,12 +8,13 @@ use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_api::character::{
     ability_scores, armor_class, character_level, initiative, proficiencies, proficiency_bonus,
-    saving_throw, walking_speed, Proficiencies, ScoreError,
+    saving_throw, walking_speed, ScoreError,
 };
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::defense::Defense;
 use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
+use dungeoneer_types::character::Proficiencies;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 

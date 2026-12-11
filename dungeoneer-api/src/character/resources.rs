@@ -2,6 +2,7 @@ use std::fmt;
 
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::class::{ClassSelection, ClassSpecific};
+use dungeoneer_types::character::resources::{Recovery, Resource};
 use dungeoneer_types::character::Character;
 
 use crate::catalog::{ClassCatalog, RaceCatalog};
@@ -12,40 +13,27 @@ use crate::character::race::{race_name, racial_traits};
 
 const UNLIMITED: u32 = 9999;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Recovery {
-    ShortRest,
-    LongRest,
+fn new_resource(
+    index: &str,
+    name: &str,
+    source: &str,
+    maximum: u32,
+    recovery: Recovery,
+) -> Resource {
+    Resource {
+        index: index.to_string(),
+        name: name.to_string(),
+        source: source.to_string(),
+        maximum: (maximum < UNLIMITED).then_some(maximum),
+        used: 0,
+        recovery,
+        detail: None,
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resource {
-    pub index: String,
-    pub name: String,
-    pub source: String,
-    pub maximum: Option<u32>,
-    pub used: u32,
-    pub recovery: Recovery,
-    pub detail: Option<String>,
-}
-
-impl Resource {
-    fn new(index: &str, name: &str, source: &str, maximum: u32, recovery: Recovery) -> Resource {
-        Resource {
-            index: index.to_string(),
-            name: name.to_string(),
-            source: source.to_string(),
-            maximum: (maximum < UNLIMITED).then_some(maximum),
-            used: 0,
-            recovery,
-            detail: None,
-        }
-    }
-
-    fn with_detail(mut self, detail: String) -> Resource {
-        self.detail = Some(detail);
-        self
-    }
+fn with_detail(mut resource: Resource, detail: String) -> Resource {
+    resource.detail = Some(detail);
+    resource
 }
 
 pub fn remaining(resource: &Resource) -> Option<u32> {
@@ -106,7 +94,7 @@ fn class_resources(
     let mut found = Vec::new();
     match selection.class.as_str() {
         "barbarian" => {
-            let rage = Resource::new(
+            let rage = new_resource(
                 "rage",
                 "Rage",
                 source,
@@ -114,13 +102,13 @@ fn class_resources(
                 LongRest,
             );
             found.push(match data.rage_damage_bonus {
-                Some(bonus) => rage.with_detail(format!("+{bonus} melee damage")),
+                Some(bonus) => with_detail(rage, format!("+{bonus} melee damage")),
                 None => rage,
             });
         }
         "bard" => {
             let recovery = if level >= 5 { ShortRest } else { LongRest };
-            let inspiration = Resource::new(
+            let inspiration = new_resource(
                 "bardic-inspiration",
                 "Bardic Inspiration",
                 source,
@@ -128,11 +116,11 @@ fn class_resources(
                 recovery,
             );
             found.push(match data.bardic_inspiration_die {
-                Some(die) => inspiration.with_detail(format!("d{die}")),
+                Some(die) => with_detail(inspiration, format!("d{die}")),
                 None => inspiration,
             });
         }
-        "cleric" => found.push(Resource::new(
+        "cleric" => found.push(new_resource(
             "channel-divinity",
             "Channel Divinity",
             source,
@@ -145,7 +133,7 @@ fn class_resources(
                 2..=19 => 2,
                 _ => UNLIMITED,
             };
-            found.push(Resource::new(
+            found.push(new_resource(
                 "wild-shape",
                 "Wild Shape",
                 source,
@@ -154,18 +142,18 @@ fn class_resources(
             ));
         }
         "fighter" => {
-            found.push(
-                Resource::new("second-wind", "Second Wind", source, 1, ShortRest)
-                    .with_detail(format!("1d10+{level} HP")),
-            );
-            found.push(Resource::new(
+            found.push(with_detail(
+                new_resource("second-wind", "Second Wind", source, 1, ShortRest),
+                format!("1d10+{level} HP"),
+            ));
+            found.push(new_resource(
                 "action-surge",
                 "Action Surge",
                 source,
                 data.action_surges.unwrap_or(0),
                 ShortRest,
             ));
-            found.push(Resource::new(
+            found.push(new_resource(
                 "indomitable",
                 "Indomitable",
                 source,
@@ -173,7 +161,7 @@ fn class_resources(
                 LongRest,
             ));
         }
-        "monk" => found.push(Resource::new(
+        "monk" => found.push(new_resource(
             "ki",
             "Ki Points",
             source,
@@ -181,18 +169,18 @@ fn class_resources(
             ShortRest,
         )),
         "paladin" => {
-            found.push(Resource::new(
+            found.push(new_resource(
                 "divine-sense",
                 "Divine Sense",
                 source,
                 at_least_one(1 + cha),
                 LongRest,
             ));
-            found.push(
-                Resource::new("lay-on-hands", "Lay on Hands", source, 5 * level, LongRest)
-                    .with_detail("pool of HP".to_string()),
-            );
-            found.push(Resource::new(
+            found.push(with_detail(
+                new_resource("lay-on-hands", "Lay on Hands", source, 5 * level, LongRest),
+                "pool of HP".to_string(),
+            ));
+            found.push(new_resource(
                 "channel-divinity",
                 "Channel Divinity",
                 source,
@@ -200,7 +188,7 @@ fn class_resources(
                 ShortRest,
             ));
         }
-        "sorcerer" => found.push(Resource::new(
+        "sorcerer" => found.push(new_resource(
             "sorcery-points",
             "Sorcery Points",
             source,
@@ -215,7 +203,7 @@ fn class_resources(
                 (9, data.mystic_arcanum_level_9),
             ];
             for (spell_level, uses) in arcana {
-                found.push(Resource::new(
+                found.push(new_resource(
                     &format!("mystic-arcanum-{spell_level}"),
                     &format!("Mystic Arcanum ({spell_level}th)"),
                     source,
@@ -225,9 +213,9 @@ fn class_resources(
             }
         }
         "wizard" => {
-            let recovery = Resource::new("arcane-recovery", "Arcane Recovery", source, 1, LongRest);
+            let recovery = new_resource("arcane-recovery", "Arcane Recovery", source, 1, LongRest);
             found.push(match data.arcane_recovery_levels {
-                Some(levels) => recovery.with_detail(format!("up to {levels} slot levels")),
+                Some(levels) => with_detail(recovery, format!("up to {levels} slot levels")),
                 None => recovery,
             });
         }
@@ -249,11 +237,11 @@ fn racial_resources(character: &Character, races: &RaceCatalog) -> Vec<Resource>
     racial_traits(&character.race, races)
         .iter()
         .filter_map(|t| match t.index.as_str() {
-            "breath-weapon" => Some(
-                Resource::new("breath-weapon", "Breath Weapon", &source, 1, ShortRest)
-                    .with_detail(format!("{dice}d6")),
-            ),
-            "relentless-endurance" => Some(Resource::new(
+            "breath-weapon" => Some(with_detail(
+                new_resource("breath-weapon", "Breath Weapon", &source, 1, ShortRest),
+                format!("{dice}d6"),
+            )),
+            "relentless-endurance" => Some(new_resource(
                 "relentless-endurance",
                 "Relentless Endurance",
                 &source,

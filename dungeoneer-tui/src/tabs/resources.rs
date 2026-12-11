@@ -1,9 +1,10 @@
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::ability_scores;
 use dungeoneer_api::character::resources::{
-    remaining, resources, restore_resource, use_resource, Recovery, Resource, ResourceError,
+    remaining, resources, restore_resource, use_resource, ResourceError,
 };
 use dungeoneer_types::character::ability::AbilityScores;
+use dungeoneer_types::character::resources::{Recovery, Resource};
 use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};

@@ -1,14 +1,8 @@
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::equipment::armor::ArmorStats;
+use dungeoneer_types::equipment::armor::UnarmoredDefense;
 
 use crate::character::ability::ability_modifier;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnarmoredDefense {
-    pub base: i64,
-    pub extra_ability: Option<Ability>,
-    pub allows_shield: bool,
-}
 
 pub fn armor_class(body: Option<&ArmorStats>, shield: Option<&ArmorStats>, dex_mod: i64) -> i64 {
     let body_ac = match body {

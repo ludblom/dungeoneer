@@ -1,7 +1,8 @@
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::ability_scores;
-use dungeoneer_api::character::attack::{attacks, Attack, AttackDamage};
+use dungeoneer_api::character::attack::attacks;
 use dungeoneer_api::equipment::weapons::WeaponError;
+use dungeoneer_types::character::attack::{Attack, AttackDamage};
 use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};

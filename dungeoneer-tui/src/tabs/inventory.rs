@@ -3,13 +3,14 @@ use dungeoneer_api::character::inventory::{
     add_item, attuned_items, is_active, is_equippable, remove_item, requires_attunement,
     set_attuned, set_base_item, set_equipped, total_weight, InventoryError, MAX_ATTUNED,
 };
-use dungeoneer_api::equipment::weapons::{base_weapon, base_weapon_choices, BaseWeapon};
+use dungeoneer_api::equipment::weapons::{base_weapon, base_weapon_choices};
 use dungeoneer_types::character::inventory::{Inventory, InventoryEntry};
 use dungeoneer_types::character::money::{CoinUnit, Wallet};
 use dungeoneer_types::equipment::armor::{ArmorCategory, ArmorStats};
 use dungeoneer_types::equipment::item::Cost;
 use dungeoneer_types::equipment::item::{Item, ItemKind};
 use dungeoneer_types::equipment::magic_items::{MagicItemStats, RarityLevel};
+use dungeoneer_types::equipment::weapons::BaseWeapon;
 use dungeoneer_types::equipment::weapons::{WeaponCategory, WeaponRange, WeaponStats};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};

@@ -1,14 +1,8 @@
 use dungeoneer_types::character::inventory::InventoryEntry;
 use dungeoneer_types::equipment::item::Item;
+use dungeoneer_types::equipment::weapons::BaseWeapon;
 
 use crate::catalog::ItemCatalog;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BaseWeapon {
-    Fixed(&'static str),
-    OneOf(&'static [&'static str]),
-    Any,
-}
 
 const SWORDS: &[&str] = &[
     "greatsword",

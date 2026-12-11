@@ -1,10 +1,11 @@
 use dungeoneer_types::character::ability::AbilityScores;
 use dungeoneer_types::character::hit_points::HitPoints;
+use dungeoneer_types::character::resources::Recovery;
 use dungeoneer_types::character::spellcasting::ExpendedSlots;
 use dungeoneer_types::character::Character;
 
 use crate::catalog::{ClassCatalog, RaceCatalog};
-use crate::character::resources::{resources, Recovery};
+use crate::character::resources::resources;
 
 pub fn short_rest(
     character: &mut Character,

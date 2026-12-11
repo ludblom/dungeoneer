@@ -49,3 +49,10 @@ impl WeaponStats {
         self.properties.iter().any(|p| p.index == index)
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaseWeapon {
+    Fixed(&'static str),
+    OneOf(&'static [&'static str]),
+    Any,
+}

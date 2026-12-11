@@ -4,15 +4,17 @@ use dungeoneer_api::character::spell_grants::{
     add_granted_spell, remove_granted_spell, spell_origins,
 };
 use dungeoneer_api::character::spellcasting::{
-    expend_slot, remaining_slots, restore_slot, spell_slots, spellcasters, SlotKind, SpellSlots,
+    expend_slot, remaining_slots, restore_slot, spell_slots, spellcasters,
 };
 use dungeoneer_api::character::spells::{
     add_spell, cast_spell, character_spells, remove_spell, set_prepared, spell_attack_bonus,
-    spell_limits, spell_options, spell_problems, spell_save_dc, CharacterSpell, Preparation,
-    SpellError, SpellFrom, SpellHit, SpellList, SpellSource,
+    spell_limits, spell_options, spell_problems, spell_save_dc, SpellError,
 };
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::spellcasting::SpellOrigin;
+use dungeoneer_types::character::spellcasting::{
+    CharacterSpell, Preparation, SlotKind, SpellFrom, SpellHit, SpellList, SpellSlots, SpellSource,
+};
 use dungeoneer_types::character::Character;
 use dungeoneer_types::spell::Spell;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

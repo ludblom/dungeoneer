@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::character::ability::Ability;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ArmorCategory {
     Light,
@@ -22,4 +24,11 @@ pub struct ArmorStats {
     pub armor_class: ArmorClass,
     pub str_minimum: u8,
     pub stealth_disadvantage: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnarmoredDefense {
+    pub base: i64,
+    pub extra_ability: Option<Ability>,
+    pub allows_shield: bool,
 }

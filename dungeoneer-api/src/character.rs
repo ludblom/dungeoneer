@@ -15,6 +15,7 @@ pub mod spells;
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::skill::Skill;
 use dungeoneer_types::character::Character;
+use dungeoneer_types::character::Proficiencies;
 use dungeoneer_types::equipment::armor::ArmorCategory;
 
 use crate::catalog::{ClassCatalog, ItemCatalog, RaceCatalog};
@@ -27,12 +28,6 @@ use crate::character::inventory::equipped_armor;
 use crate::character::race::{racial_ability_bonuses, RaceError};
 use crate::equipment::armor;
 use crate::equipment::magic_items::{item_bonuses, item_unarmored_defenses};
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Proficiencies {
-    pub saving_throws: Vec<Ability>,
-    pub skills: Vec<Skill>,
-}
 
 pub fn proficiencies(
     character: &Character,

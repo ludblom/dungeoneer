@@ -1,8 +1,9 @@
 use std::fmt;
 
-use dungeoneer_types::character::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::ability::AbilityScores;
 use dungeoneer_types::character::class::{ClassSelection, ClassSpellcasting, LevelSpellcasting};
 use dungeoneer_types::character::spellcasting::ExpendedSlots;
+use dungeoneer_types::character::spellcasting::{PactSlots, SlotKind, SpellSlots, Spellcaster};
 use dungeoneer_types::character::Character;
 
 use crate::catalog::ClassCatalog;
@@ -34,33 +35,6 @@ const MULTICLASS_SLOTS: [[u32; 9]; 20] = [
     [4, 3, 3, 3, 3, 2, 1, 1, 1],
     [4, 3, 3, 3, 3, 2, 2, 1, 1],
 ];
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spellcaster {
-    pub class: String,
-    pub name: String,
-    pub ability: Ability,
-    pub attack_bonus: i64,
-    pub save_dc: i64,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SpellSlots {
-    pub spell_slots: [u32; 9],
-    pub pact: Option<PactSlots>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PactSlots {
-    pub count: u32,
-    pub level: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotKind {
-    Spell(u32),
-    Pact,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotError {
@@ -242,6 +216,7 @@ pub fn restore_slot(
 mod tests {
     use super::*;
     use crate::catalog::ClassCatalog;
+    use dungeoneer_types::character::ability::Ability;
 
     fn character(classes: &[(&str, u32)]) -> Character {
         Character {

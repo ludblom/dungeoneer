@@ -29,3 +29,9 @@ pub enum RarityLevel {
     Artifact,
     Varies,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ItemBonuses {
+    pub armor_class: i64,
+    pub saving_throws: i64,
+}
