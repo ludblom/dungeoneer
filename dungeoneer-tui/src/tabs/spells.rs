@@ -20,6 +20,7 @@ use dungeoneer_types::spell::Spell;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+use crate::confirm::{answer, render_confirm, Answer};
 use crate::tabs::inventory::{centered, stat_line, tab_block};
 use crate::tabs::overview::{abbreviation, signed};
 
@@ -44,6 +45,8 @@ pub struct SpellsTab {
     slots_state: TableState,
     popup: Option<AddSpellPopup>,
     message: Option<String>,
+    /// The spell waiting for "Are you sure? y/N" before it is removed.
+    confirm_remove: Option<(SpellFrom, String)>,
 }
 
 struct AddSpellPopup {
@@ -94,6 +97,15 @@ impl SpellsTab {
     ) -> bool {
         self.message = None;
 
+        if let Some((from, spell)) = self.confirm_remove.take() {
+            match answer(key) {
+                Answer::Yes => self.remove(catalog, character, &from, &spell),
+                Answer::No => {}
+                Answer::Waiting => self.confirm_remove = Some((from, spell)),
+            }
+            return true;
+        }
+
         if let Some(mut popup) = self.popup.take() {
             if self.handle_popup_key(&mut popup, key, catalog, character) {
                 self.popup = Some(popup);
@@ -136,26 +148,12 @@ impl SpellsTab {
                 let Some((from, spell, source, _)) = current else {
                     return true;
                 };
-                let name = spell_name(catalog, &spell);
-                self.message = Some(match &from {
-                    _ if source == SpellSource::AlwaysPrepared => {
-                        format!("{name} is always prepared by your subclass")
-                    }
-                    SpellFrom::Grant(origin) => {
-                        match remove_granted_spell(character, origin, &spell) {
-                            Ok(()) => {
-                                format!("Removed {name} from {}", origin_name(catalog, origin))
-                            }
-                            Err(e) => spell_error(catalog, &e),
-                        }
-                    }
-                    SpellFrom::Class(class) => match remove_spell(character, class, &spell) {
-                        Ok(SpellList::Spellbook) => format!("Removed {name} from the spellbook"),
-                        Ok(SpellList::Prepared) => format!("{name} is no longer prepared"),
-                        Ok(_) => format!("Forgot {name}"),
-                        Err(e) => spell_error(catalog, &e),
-                    },
-                });
+                if source == SpellSource::AlwaysPrepared {
+                    let name = spell_name(catalog, &spell);
+                    self.message = Some(format!("{name} is always prepared by your subclass"));
+                } else {
+                    self.confirm_remove = Some((from, spell));
+                }
             }
             KeyCode::Char('p') => {
                 let Some((from, spell, source, castable)) = current else {
@@ -222,6 +220,28 @@ impl SpellsTab {
             _ => return false,
         }
         true
+    }
+
+    fn remove(
+        &mut self,
+        catalog: &Catalog,
+        character: &mut Character,
+        from: &SpellFrom,
+        spell: &str,
+    ) {
+        let name = spell_name(catalog, spell);
+        self.message = Some(match from {
+            SpellFrom::Grant(origin) => match remove_granted_spell(character, origin, spell) {
+                Ok(()) => format!("Removed {name} from {}", origin_name(catalog, origin)),
+                Err(e) => spell_error(catalog, &e),
+            },
+            SpellFrom::Class(class) => match remove_spell(character, class, spell) {
+                Ok(SpellList::Spellbook) => format!("Removed {name} from the spellbook"),
+                Ok(SpellList::Prepared) => format!("{name} is no longer prepared"),
+                Ok(_) => format!("Forgot {name}"),
+                Err(e) => spell_error(catalog, &e),
+            },
+        });
     }
 
     fn handle_slots_key(
@@ -436,6 +456,10 @@ impl SpellsTab {
 
         if let Some(popup) = &mut self.popup {
             popup.render(area, buf, catalog, character);
+        }
+        if let Some((_, spell)) = &self.confirm_remove {
+            let title = format!(" Remove {} ", spell_name(catalog, spell));
+            render_confirm(&title, "Are you sure? y/N", area, buf);
         }
     }
 

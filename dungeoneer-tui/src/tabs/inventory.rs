@@ -15,6 +15,8 @@ use dungeoneer_types::equipment::weapons::{WeaponCategory, WeaponRange, WeaponSt
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+use crate::confirm::{answer, render_confirm, Answer};
+
 const HELP: &str =
     "j/k move · e equip · t attune · +/- qty · d remove · a add · : command · h/l tabs · q quit";
 const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Esc close";
@@ -25,6 +27,8 @@ pub struct InventoryTab {
     popup: Option<AddItemPopup>,
     base_popup: Option<BaseWeaponPopup>,
     message: Option<String>,
+    /// The item waiting for "Are you sure? y/N" before it is removed.
+    confirm_remove: Option<String>,
 }
 
 struct BaseWeaponPopup {
@@ -51,6 +55,7 @@ impl InventoryTab {
             popup: None,
             base_popup: None,
             message: None,
+            confirm_remove: None,
         }
     }
 
@@ -61,6 +66,15 @@ impl InventoryTab {
         inventory: &mut Inventory,
     ) -> bool {
         self.message = None;
+
+        if let Some(index) = self.confirm_remove.take() {
+            match answer(key) {
+                Answer::Yes => self.remove_item(items, inventory, &index),
+                Answer::No => {}
+                Answer::Waiting => self.confirm_remove = Some(index),
+            }
+            return true;
+        }
 
         if let Some(mut popup) = self.popup.take() {
             let keep_open = self.handle_popup_key(&mut popup, key, items, inventory);
@@ -85,7 +99,9 @@ impl InventoryTab {
             Char('t') => self.toggle_attuned(items, inventory),
             Char('+') | Char('=') => self.change_quantity(items, inventory, 1),
             Char('-') => self.change_quantity(items, inventory, -1),
-            Char('d') => self.remove_selected(items, inventory),
+            Char('d') => {
+                self.confirm_remove = self.selected_entry(inventory).map(|e| e.item.clone());
+            }
             Char('b') => self.open_base_popup(items, inventory),
             Char('a') => {
                 let mut popup = AddItemPopup {
@@ -282,13 +298,12 @@ impl InventoryTab {
         self.clamp_selection(inventory);
     }
 
-    fn remove_selected(&mut self, items: &ItemCatalog, inventory: &mut Inventory) {
-        let Some(entry) = self.selected_entry(inventory) else {
+    fn remove_item(&mut self, items: &ItemCatalog, inventory: &mut Inventory, index: &str) {
+        let Some(entry) = inventory.entries.iter().find(|e| e.item == index) else {
             return;
         };
-        let (index, quantity) = (entry.item.clone(), entry.quantity);
-        match remove_item(inventory, &index, quantity) {
-            Ok(()) => self.message = Some(format!("Removed {}", item_name(items, &index))),
+        match remove_item(inventory, index, entry.quantity) {
+            Ok(()) => self.message = Some(format!("Removed {}", item_name(items, index))),
             Err(e) => self.message = Some(error_message(items, &e)),
         }
         self.clamp_selection(inventory);
@@ -349,6 +364,10 @@ impl InventoryTab {
         }
         if let Some(popup) = &mut self.base_popup {
             popup.render(area, buf, items);
+        }
+        if let Some(index) = &self.confirm_remove {
+            let title = format!(" Remove {} ", item_name(items, index));
+            render_confirm(&title, "Are you sure? y/N", area, buf);
         }
     }
 

@@ -14,6 +14,7 @@ use ratatui::DefaultTerminal;
 use strum::IntoEnumIterator;
 
 use crate::command::{CommandAction, CommandContext, CommandLine};
+use crate::confirm::{answer, render_confirm, Answer};
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
 use crate::tabs::resources::ResourcesTab;
@@ -36,6 +37,8 @@ pub struct App {
     inventory_tab: InventoryTab,
     command_line: CommandLine,
     autosave: Autosave,
+    /// Showing "Sure you want to quit? y/N".
+    confirm_quit: bool,
 }
 
 /// Keeps track of what is on disk, so we only save when something changed.
@@ -76,6 +79,7 @@ impl App {
                 show_saved: false,
             },
             character,
+            confirm_quit: false,
         }
     }
 
@@ -145,13 +149,22 @@ impl App {
     fn handle_key(&mut self, key: KeyEvent) {
         self.autosave.show_saved = false;
 
+        if self.confirm_quit {
+            match answer(key) {
+                Answer::Yes => self.quit(),
+                Answer::No => self.confirm_quit = false,
+                Answer::Waiting => {}
+            }
+            return;
+        }
+
         if self.command_line.is_active() {
             let mut context = CommandContext {
                 catalog: &self.catalog,
                 character: &mut self.character,
             };
             if let Some(CommandAction::Quit) = self.command_line.handle_key(key, &mut context) {
-                self.quit();
+                self.confirm_quit = true;
             }
             return;
         }
@@ -198,7 +211,7 @@ impl App {
         match key.code {
             Char('l') | Right => self.next_tab(),
             Char('h') | Left => self.previous_tab(),
-            Char('q') | Esc => self.quit(),
+            Char('q') | Esc => self.confirm_quit = true,
             Char(':') => self.command_line.open(),
             Char('1') => self.tab_n(0),
             Char('2') => self.tab_n(1),
@@ -263,7 +276,11 @@ impl App {
             tab => tab.render(inner_area, buf),
         }
         self.render_saved_notice(command_area, buf);
-        self.command_line.render(command_area, inner_area, buf)
+        let cursor = self.command_line.render(command_area, inner_area, buf);
+        if self.confirm_quit {
+            render_confirm(" Quit ", "Sure you want to quit? y/N", inner_area, buf);
+        }
+        cursor
     }
 
     /// Draws "Changes saved." in the bottom right corner, next to the command line.
