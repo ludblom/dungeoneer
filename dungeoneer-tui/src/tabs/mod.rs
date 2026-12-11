@@ -10,17 +10,17 @@ use strum::{Display, EnumIter, FromRepr};
 #[derive(Default, Clone, Copy, PartialEq, Eq, Display, FromRepr, EnumIter)]
 pub enum SelectedTab {
     #[default]
-    #[strum(to_string = "1:Overview")]
+    #[strum(to_string = "Overview")]
     Overview,
-    #[strum(to_string = "2:Weapons")]
+    #[strum(to_string = "Weapons")]
     Weapons,
-    #[strum(to_string = "3:Spells")]
+    #[strum(to_string = "Spells")]
     Spells,
-    #[strum(to_string = "4:Resources")]
+    #[strum(to_string = "Resources")]
     Resources,
-    #[strum(to_string = "5:Inventory")]
+    #[strum(to_string = "Inventory")]
     Inventory,
-    #[strum(to_string = "6:Description")]
+    #[strum(to_string = "Description")]
     Description,
 }
 
@@ -42,10 +42,12 @@ impl SelectedTab {
     }
 
     pub fn title(&self) -> Line<'static> {
-        format!("  {self}  ")
-            .fg(tailwind::SLATE.c200)
-            .bg(self.palette().c900)
-            .into()
+        let number = *self as usize + 1;
+        Line::from(vec![
+            format!("  {number} ").fg(tailwind::NEUTRAL.c500),
+            format!("{self}  ").fg(tailwind::SLATE.c200),
+        ])
+        .bg(self.palette().c900)
     }
 
     pub fn palette(&self) -> tailwind::Palette {
