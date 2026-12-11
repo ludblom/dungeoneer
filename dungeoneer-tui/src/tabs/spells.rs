@@ -888,7 +888,7 @@ fn render_details(area: Rect, buf: &mut Buffer, catalog: &Catalog, known: &Chara
         SpellSource::Prepared => "Prepared".to_string(),
         SpellSource::AlwaysPrepared => "Always prepared (subclass)".to_string(),
         SpellSource::Spellbook if known.castable => "In spellbook, prepared".to_string(),
-        SpellSource::Spellbook => "In spellbook, not prepared (p to prepare)".to_string(),
+        SpellSource::Spellbook => "In spellbook, not prepared".to_string(),
         SpellSource::Granted => "Always ready".to_string(),
     };
     lines.push(stat_line(
