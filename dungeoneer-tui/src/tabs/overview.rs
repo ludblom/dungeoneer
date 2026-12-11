@@ -447,18 +447,30 @@ fn render_defenses(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &
         defenses
             .iter()
             .map(|defense| match defense {
-                Defense::Resistance(kind) => Line::from(format!("Resistant to {kind}")),
+                Defense::Resistance(kind) => defense_line("R", tailwind::BLUE.c600, kind.clone()),
                 Defense::SaveAdvantage(against) => {
-                    Line::from(format!("Advantage on saves vs {against}"))
+                    defense_line("A", tailwind::GREEN.c600, format!("saves vs {against}"))
                 }
-                Defense::Immunity(against) => Line::from(format!("Immune to {against}")),
+                Defense::Immunity(against) => {
+                    defense_line("I", tailwind::AMBER.c600, against.clone())
+                }
             })
             .collect()
     };
     Paragraph::new(lines)
-        .wrap(Wrap { trim: true })
+        .wrap(Wrap { trim: false })
         .block(block(" Defenses "))
         .render(area, buf);
+}
+
+fn defense_line(letter: &'static str, color: Color, text: String) -> Line<'static> {
+    Line::from(vec![
+        format!(" {letter} ")
+            .bold()
+            .fg(tailwind::SLATE.c950)
+            .bg(color),
+        format!(" {text}").into(),
+    ])
 }
 
 fn hit_point_cell(
