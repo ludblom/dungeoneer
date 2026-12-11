@@ -87,11 +87,16 @@ impl App {
                 }
             })?;
 
-            // Wait for a key, but at most until the next autosave check.
-            let timeout = AUTOSAVE_INTERVAL.saturating_sub(self.autosave.last_check.elapsed());
+            // Wait for a key, but at most until the next autosave check
+            // or until the command message should disappear.
+            let mut timeout = AUTOSAVE_INTERVAL.saturating_sub(self.autosave.last_check.elapsed());
+            if let Some(time_left) = self.command_line.message_time_left() {
+                timeout = timeout.min(time_left);
+            }
             if event::poll(timeout)? {
                 self.handle_events()?;
             }
+            self.command_line.clear_expired_message();
 
             if self.autosave.last_check.elapsed() >= AUTOSAVE_INTERVAL {
                 self.autosave.show_saved = self.save_if_changed();

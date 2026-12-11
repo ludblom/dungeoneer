@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::dice::{parse_dice, roll_terms};
 use dungeoneer_types::character::Character;
@@ -5,6 +7,7 @@ use dungeoneer_types::dice::{DiceTerm, RollResult};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+use crate::tabs::inventory::{centered, tab_block};
 use crate::tabs::overview::{change_hit_points, HitPointAction};
 use dungeoneer_api::character::ability_scores;
 use dungeoneer_api::character::money::change_coins;
@@ -24,6 +27,7 @@ struct Command {
 
 enum Output {
     Message(Line<'static>),
+    Help,
     Quit,
 }
 
@@ -99,12 +103,27 @@ pub enum CommandAction {
     Quit,
 }
 
+/// How long a command's result stays at the bottom of the screen.
+const MESSAGE_DURATION: Duration = Duration::from_secs(3);
+
 #[derive(Default)]
 pub struct CommandLine {
     input: Option<String>,
     completion: Option<Completion>,
     message: Option<Line<'static>>,
+    shown_at: Option<Instant>,
+    help: Option<HelpPopup>,
 }
+
+/// The scrollable list of commands that `:Help` opens.
+#[derive(Default)]
+struct HelpPopup {
+    scroll: usize,
+    /// How many rows fit in the popup, as of the last render.
+    visible: usize,
+}
+
+const HELP_POPUP_HELP: &str = "↑/↓ scroll · PgUp/PgDn page · Esc close";
 
 struct Completion {
     typed: String,
@@ -114,7 +133,7 @@ struct Completion {
 
 impl CommandLine {
     pub fn is_active(&self) -> bool {
-        self.input.is_some()
+        self.input.is_some() || self.help.is_some()
     }
 
     pub fn open(&mut self) {
@@ -126,6 +145,12 @@ impl CommandLine {
         key: KeyEvent,
         context: &mut CommandContext<'_>,
     ) -> Option<CommandAction> {
+        if let Some(help) = &mut self.help {
+            if help.handle_key(key) {
+                self.help = None;
+            }
+            return None;
+        }
         self.input.as_ref()?;
         match key.code {
             KeyCode::Tab => return self.complete(true),
@@ -212,18 +237,45 @@ impl CommandLine {
         }
         let (name, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let Some(command) = find_command(name) else {
-            self.message = Some(error_line(format!("Not a command: {name}")));
+            self.show(error_line(format!("Not a command: {name}")));
             return None;
         };
         match (command.run)(args.trim(), context) {
-            Ok(Output::Message(message)) => self.message = Some(message),
+            Ok(Output::Message(message)) => self.show(message),
+            Ok(Output::Help) => {
+                self.message = None;
+                self.shown_at = None;
+                self.help = Some(HelpPopup::default());
+            }
             Ok(Output::Quit) => return Some(CommandAction::Quit),
-            Err(error) => self.message = Some(error_line(error)),
+            Err(error) => self.show(error_line(error)),
         }
         None
     }
 
-    pub fn render(&self, area: Rect, above: Rect, buf: &mut Buffer) -> Option<Position> {
+    fn show(&mut self, message: Line<'static>) {
+        self.message = Some(message);
+        self.shown_at = Some(Instant::now());
+    }
+
+    /// How long until the current message should disappear, if one is shown.
+    pub fn message_time_left(&self) -> Option<Duration> {
+        self.shown_at
+            .map(|shown| MESSAGE_DURATION.saturating_sub(shown.elapsed()))
+    }
+
+    /// Removes the message once it has been shown for `MESSAGE_DURATION`.
+    pub fn clear_expired_message(&mut self) {
+        if self.message_time_left() == Some(Duration::ZERO) {
+            self.message = None;
+            self.shown_at = None;
+        }
+    }
+
+    pub fn render(&mut self, area: Rect, above: Rect, buf: &mut Buffer) -> Option<Position> {
+        if let Some(help) = &mut self.help {
+            help.render(above, buf);
+        }
         if let Some(completion) = &self.completion {
             completion.render(area, above, buf);
         }
@@ -236,6 +288,70 @@ impl CommandLine {
             message.clone().render(area, buf);
         }
         None
+    }
+}
+
+impl HelpPopup {
+    /// Scrolls the list. Returns true when the popup should close.
+    fn handle_key(&mut self, key: KeyEvent) -> bool {
+        let page = self.visible.max(1);
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => return true,
+            KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll += 1,
+            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(page),
+            KeyCode::PageDown => self.scroll += page,
+            KeyCode::Home | KeyCode::Char('g') => self.scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => self.scroll = usize::MAX,
+            _ => {}
+        }
+        self.clamp();
+        false
+    }
+
+    /// Keeps the last command at the bottom instead of scrolling past it.
+    fn clamp(&mut self) {
+        self.scroll = self
+            .scroll
+            .min(COMMANDS.len().saturating_sub(self.visible.max(1)));
+    }
+
+    fn render(&mut self, area: Rect, buf: &mut Buffer) {
+        use Constraint::*;
+        let area = centered(area, 70, 70);
+        Clear.render(area, buf);
+
+        let block = tab_block(" Commands ");
+        let inner = block.inner(area);
+        block.render(area, buf);
+        let [list_area, help_area] = Layout::vertical([Min(0), Length(1)]).areas(inner);
+
+        self.visible = list_area.height as usize;
+        self.clamp();
+
+        let rows = COMMANDS.iter().skip(self.scroll).map(|command| {
+            let name = command.names[0];
+            let short = command.names[1..].join(", ");
+            Row::new([
+                Cell::from(name).bold(),
+                Cell::from(short).fg(tailwind::SLATE.c400),
+                Cell::from(format!(":{}", command.usage)).dim(),
+            ])
+        });
+        Widget::render(
+            Table::new(rows, [Length(18), Length(6), Fill(1)]),
+            list_area,
+            buf,
+        );
+
+        let more = if self.scroll + self.visible < COMMANDS.len() {
+            "  ↓ more"
+        } else {
+            ""
+        };
+        Line::from(format!("{HELP_POPUP_HELP}{more}"))
+            .dim()
+            .render(help_area, buf);
     }
 }
 
@@ -387,14 +503,7 @@ fn short_rest_command(_args: &str, context: &mut CommandContext<'_>) -> Result<O
 }
 
 fn help(_args: &str, _context: &mut CommandContext<'_>) -> Result<Output, String> {
-    let usages: Vec<String> = COMMANDS
-        .iter()
-        .map(|command| format!(":{}", command.usage))
-        .collect();
-    Ok(Output::Message(Line::from(vec![
-        "Commands: ".bold(),
-        usages.join(" · ").into(),
-    ])))
+    Ok(Output::Help)
 }
 
 fn quit(_args: &str, _context: &mut CommandContext<'_>) -> Result<Output, String> {
@@ -505,6 +614,29 @@ mod tests {
         assert_eq!(line.input.as_deref(), Some("Help "));
         assert!(line.completion.is_none());
         assert!(line.message.is_none());
+    }
+
+    #[test]
+    fn help_opens_a_popup_that_scrolls_and_closes_on_esc() {
+        let mut line = opened();
+        let keys: Vec<KeyCode> = "Help".chars().map(KeyCode::Char).collect();
+        type_keys(&mut line, &keys);
+        type_keys(&mut line, &[KeyCode::Enter]);
+        assert!(line.help.is_some());
+        assert!(line.is_active());
+        assert!(line.message.is_none());
+
+        line.help.as_mut().unwrap().visible = 4;
+        type_keys(&mut line, &[KeyCode::Down, KeyCode::Down]);
+        assert_eq!(line.help.as_ref().unwrap().scroll, 2);
+        type_keys(&mut line, &[KeyCode::End]);
+        assert_eq!(line.help.as_ref().unwrap().scroll, COMMANDS.len() - 4);
+        type_keys(&mut line, &[KeyCode::Up]);
+        assert_eq!(line.help.as_ref().unwrap().scroll, COMMANDS.len() - 5);
+
+        type_keys(&mut line, &[KeyCode::Esc]);
+        assert!(line.help.is_none());
+        assert!(!line.is_active());
     }
 
     #[test]
