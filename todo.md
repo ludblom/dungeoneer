@@ -14,11 +14,6 @@
 
   Need to keep track of them and replenish them during a short/long rest.
 
-- [ ] **Features**
-
-  Features will allow us to for example keep track of a Sorcerers Metamagic, a
-  Warlocks invocations and so on.
-
 - [ ] **Adding custom items to the inventory**
 
   Need to be able to add custom items to the inventory. This needs to be added
