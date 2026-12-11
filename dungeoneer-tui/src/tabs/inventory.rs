@@ -16,6 +16,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 use crate::confirm::{answer, render_confirm, Answer};
+use crate::message::TimedMessage;
 
 const HELP: &str =
     "j/k move · e equip · t attune · +/- qty · d remove · a add · : command · h/l tabs · q quit";
@@ -26,7 +27,7 @@ pub struct InventoryTab {
     table_state: TableState,
     popup: Option<AddItemPopup>,
     base_popup: Option<BaseWeaponPopup>,
-    message: Option<String>,
+    pub(crate) message: TimedMessage,
     /// The item waiting for "Are you sure? y/N" before it is removed.
     confirm_remove: Option<String>,
 }
@@ -54,7 +55,7 @@ impl InventoryTab {
             table_state: TableState::default().with_selected(selected),
             popup: None,
             base_popup: None,
-            message: None,
+            message: TimedMessage::default(),
             confirm_remove: None,
         }
     }
@@ -65,7 +66,7 @@ impl InventoryTab {
         items: &ItemCatalog,
         inventory: &mut Inventory,
     ) -> bool {
-        self.message = None;
+        self.message.clear();
 
         if let Some(index) = self.confirm_remove.take() {
             match answer(key) {
@@ -132,9 +133,10 @@ impl InventoryTab {
                         Ok(()) => {
                             let row = inventory.entries.iter().position(|e| e.item == index);
                             self.table_state.select(row);
-                            self.message = Some(format!("Added {}", item_name(items, index)));
+                            self.message
+                                .show(format!("Added {}", item_name(items, index)));
                         }
-                        Err(e) => self.message = Some(error_message(items, &e)),
+                        Err(e) => self.message.show(error_message(items, &e)),
                     }
                 }
                 return false;
@@ -163,9 +165,12 @@ impl InventoryTab {
         };
         let name = &item.base.name;
         match base_weapon(item) {
-            None => self.message = Some(format!("{name} has no base weapon to choose")),
+            None => self
+                .message
+                .show(format!("{name} has no base weapon to choose")),
             Some(BaseWeapon::Fixed(base)) => {
-                self.message = Some(format!("{name} is always a {}", item_name(items, base)));
+                self.message
+                    .show(format!("{name} is always a {}", item_name(items, base)));
             }
             Some(_) => {
                 let choices: Vec<String> = base_weapon_choices(item, items)
@@ -200,14 +205,15 @@ impl InventoryTab {
                     .selected()
                     .and_then(|row| popup.choices.get(row));
                 if let Some(base) = chosen {
-                    self.message = Some(match set_base_item(inventory, items, &popup.item, base) {
-                        Ok(()) => format!(
-                            "{} is now a {}",
-                            item_name(items, &popup.item),
-                            item_name(items, base)
-                        ),
-                        Err(e) => error_message(items, &e),
-                    });
+                    self.message
+                        .show(match set_base_item(inventory, items, &popup.item, base) {
+                            Ok(()) => format!(
+                                "{} is now a {}",
+                                item_name(items, &popup.item),
+                                item_name(items, base)
+                            ),
+                            Err(e) => error_message(items, &e),
+                        });
                 }
                 return false;
             }
@@ -264,7 +270,7 @@ impl InventoryTab {
         };
         let (index, equipped) = (entry.item.clone(), entry.equipped);
         if let Err(e) = set_equipped(inventory, items, &index, !equipped) {
-            self.message = Some(error_message(items, &e));
+            self.message.show(error_message(items, &e));
         }
     }
 
@@ -274,12 +280,13 @@ impl InventoryTab {
         };
         let (index, attuned, equipped) = (entry.item.clone(), entry.attuned, entry.equipped);
         let name = item_name(items, &index);
-        self.message = Some(match set_attuned(inventory, items, &index, !attuned) {
-            Ok(()) if attuned => format!("No longer attuned to {name}"),
-            Ok(()) if equipped => format!("Attuned to {name}"),
-            Ok(()) => format!("Attuned to {name}, equip it (e) to use it"),
-            Err(e) => error_message(items, &e),
-        });
+        self.message
+            .show(match set_attuned(inventory, items, &index, !attuned) {
+                Ok(()) if attuned => format!("No longer attuned to {name}"),
+                Ok(()) if equipped => format!("Attuned to {name}"),
+                Ok(()) => format!("Attuned to {name}, equip it (e) to use it"),
+                Err(e) => error_message(items, &e),
+            });
     }
 
     fn change_quantity(&mut self, items: &ItemCatalog, inventory: &mut Inventory, change: i32) {
@@ -293,7 +300,7 @@ impl InventoryTab {
             remove_item(inventory, &index, 1)
         };
         if let Err(e) = result {
-            self.message = Some(error_message(items, &e));
+            self.message.show(error_message(items, &e));
         }
         self.clamp_selection(inventory);
     }
@@ -303,8 +310,10 @@ impl InventoryTab {
             return;
         };
         match remove_item(inventory, index, entry.quantity) {
-            Ok(()) => self.message = Some(format!("Removed {}", item_name(items, index))),
-            Err(e) => self.message = Some(error_message(items, &e)),
+            Ok(()) => self
+                .message
+                .show(format!("Removed {}", item_name(items, index))),
+            Err(e) => self.message.show(error_message(items, &e)),
         }
         self.clamp_selection(inventory);
     }
@@ -349,7 +358,7 @@ impl InventoryTab {
         ])
         .render(carried_area, buf);
 
-        match &self.message {
+        match self.message.text() {
             Some(message) => Line::from(format!(" {message}"))
                 .fg(tailwind::AMBER.c400)
                 .render(help_area, buf),

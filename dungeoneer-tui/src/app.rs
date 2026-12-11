@@ -92,15 +92,15 @@ impl App {
             })?;
 
             // Wait for a key, but at most until the next autosave check
-            // or until the command message should disappear.
+            // or until a message should disappear.
             let mut timeout = AUTOSAVE_INTERVAL.saturating_sub(self.autosave.last_check.elapsed());
-            if let Some(time_left) = self.command_line.message_time_left() {
+            if let Some(time_left) = self.message_time_left() {
                 timeout = timeout.min(time_left);
             }
             if event::poll(timeout)? {
                 self.handle_events()?;
             }
-            self.command_line.clear_expired_message();
+            self.clear_expired_messages();
 
             if self.autosave.last_check.elapsed() >= AUTOSAVE_INTERVAL {
                 self.autosave.show_saved = self.save_if_changed();
@@ -233,6 +233,28 @@ impl App {
 
     pub fn tab_n(&mut self, tab: u8) {
         self.selected_tab = self.selected_tab.switch_to_tab_n(tab);
+    }
+
+    /// The time until the first message on screen should disappear.
+    fn message_time_left(&self) -> Option<Duration> {
+        [
+            self.command_line.message_time_left(),
+            self.overview_tab.message.time_left(),
+            self.spells_tab.message.time_left(),
+            self.resources_tab.message.time_left(),
+            self.inventory_tab.message.time_left(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    fn clear_expired_messages(&mut self) {
+        self.command_line.clear_expired_message();
+        self.overview_tab.message.clear_expired();
+        self.spells_tab.message.clear_expired();
+        self.resources_tab.message.clear_expired();
+        self.inventory_tab.message.clear_expired();
     }
 
     pub fn quit(&mut self) {

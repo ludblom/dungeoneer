@@ -21,6 +21,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 use crate::confirm::{answer, render_confirm, Answer};
+use crate::message::TimedMessage;
 use crate::tabs::inventory::{centered, stat_line, tab_block};
 use crate::tabs::overview::{abbreviation, signed};
 
@@ -44,7 +45,7 @@ pub struct SpellsTab {
     spells_state: TableState,
     slots_state: TableState,
     popup: Option<AddSpellPopup>,
-    message: Option<String>,
+    pub(crate) message: TimedMessage,
     /// The spell waiting for "Are you sure? y/N" before it is removed.
     confirm_remove: Option<(SpellFrom, String)>,
 }
@@ -95,7 +96,7 @@ impl SpellsTab {
         catalog: &Catalog,
         character: &mut Character,
     ) -> bool {
-        self.message = None;
+        self.message.clear();
 
         if let Some((from, spell)) = self.confirm_remove.take() {
             match answer(key) {
@@ -150,7 +151,8 @@ impl SpellsTab {
                 };
                 if source == SpellSource::AlwaysPrepared {
                     let name = spell_name(catalog, &spell);
-                    self.message = Some(format!("{name} is always prepared by your subclass"));
+                    self.message
+                        .show(format!("{name} is always prepared by your subclass"));
                 } else {
                     self.confirm_remove = Some((from, spell));
                 }
@@ -187,7 +189,7 @@ impl SpellsTab {
                     )
                     .map_err(|e| spell_error(catalog, &e)),
                 };
-                self.message = Some(match result {
+                self.message.show(match result {
                     Ok(()) if prepare => format!("Prepared {name}"),
                     Ok(()) => format!("{name} is no longer prepared"),
                     Err(e) => e,
@@ -201,7 +203,7 @@ impl SpellsTab {
                     return true;
                 };
                 let name = &found.name;
-                self.message = Some(if !castable {
+                self.message.show(if !castable {
                     format!("{name} is not prepared, press p to prepare it")
                 } else {
                     let slots = spell_slots(character, &catalog.classes);
@@ -230,7 +232,7 @@ impl SpellsTab {
         spell: &str,
     ) {
         let name = spell_name(catalog, spell);
-        self.message = Some(match from {
+        self.message.show(match from {
             SpellFrom::Grant(origin) => match remove_granted_spell(character, origin, spell) {
                 Ok(()) => format!("Removed {name} from {}", origin_name(catalog, origin)),
                 Err(e) => spell_error(catalog, &e),
@@ -259,7 +261,7 @@ impl SpellsTab {
             KeyCode::Char('k') | KeyCode::Up => move_by(&mut self.slots_state, kinds.len(), -1),
             KeyCode::Char('u') | KeyCode::Enter => {
                 if let Some(kind) = kind {
-                    self.message = Some(
+                    self.message.show(
                         match expend_slot(&mut character.expended_slots, &slots, kind) {
                             Ok(()) => format!("Used a {}", slot_name(&slots, kind)),
                             Err(e) => capitalize(&e.to_string()),
@@ -269,7 +271,7 @@ impl SpellsTab {
             }
             KeyCode::Char('r') => {
                 if let Some(kind) = kind {
-                    self.message = Some(
+                    self.message.show(
                         match restore_slot(&mut character.expended_slots, &slots, kind) {
                             Ok(()) => format!("Restored a {}", slot_name(&slots, kind)),
                             Err(e) => capitalize(&e.to_string()),
@@ -365,7 +367,7 @@ impl SpellsTab {
     ) {
         let scores = scores(catalog, character);
         let name = spell_name(catalog, spell);
-        self.message = Some(match (from, popup.current()) {
+        self.message.show(match (from, popup.current()) {
             (SpellFrom::Grant(origin), AddFrom::Origin(_, ability)) => {
                 match add_granted_spell(character, origin, ability, spell, &catalog.spells) {
                     Ok(()) => format!("Added {name} from {}", origin_name(catalog, origin)),
@@ -447,7 +449,7 @@ impl SpellsTab {
             Focus::Spells => SPELLS_HELP,
             Focus::Slots => SLOTS_HELP,
         };
-        match &self.message {
+        match self.message.text() {
             Some(message) => Line::from(format!(" {message}"))
                 .fg(tailwind::AMBER.c400)
                 .render(help_area, buf),

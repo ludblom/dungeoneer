@@ -9,6 +9,7 @@ use dungeoneer_types::character::Character;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+use crate::message::TimedMessage;
 use crate::tabs::inventory::{centered, tab_block};
 
 const HELP: &str =
@@ -32,7 +33,7 @@ struct AmountPopup {
 pub struct ResourcesTab {
     table_state: TableState,
     popup: Option<AmountPopup>,
-    message: Option<String>,
+    pub(crate) message: TimedMessage,
 }
 
 impl ResourcesTab {
@@ -42,7 +43,7 @@ impl ResourcesTab {
         catalog: &Catalog,
         character: &mut Character,
     ) -> bool {
-        self.message = None;
+        self.message.clear();
         let scores = scores(catalog, character);
 
         if let Some(mut popup) = self.popup.take() {
@@ -131,7 +132,7 @@ impl ResourcesTab {
             .find(|r| r.index == index)
             .and_then(remaining);
         let left = left.map_or_else(|| "unlimited".to_string(), |left| format!("{left} left"));
-        self.message = Some(match (result, action) {
+        self.message.show(match (result, action) {
             (Ok(()), Action::Use) if amount == 1 => format!("Used {name} ({left})"),
             (Ok(()), Action::Use) => format!("Used {amount} {name} ({left})"),
             (Ok(()), Action::Restore) => format!("Restored {name} ({left})"),
@@ -188,7 +189,7 @@ impl ResourcesTab {
             StatefulWidget::render(table, table_area, buf, &mut self.table_state);
         }
 
-        match &self.message {
+        match self.message.text() {
             Some(message) => Line::from(format!(" {message}"))
                 .fg(tailwind::AMBER.c400)
                 .render(help_area, buf),

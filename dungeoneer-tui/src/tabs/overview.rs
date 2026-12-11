@@ -18,6 +18,8 @@ use dungeoneer_types::character::Proficiencies;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+use crate::message::TimedMessage;
+
 const HELP: &str = "- damage · + heal · t temp HP · : command · h/l tabs · q quit";
 const POPUP_HELP: &str = "type a number · Enter apply · Esc cancel";
 const MISSING: &str = "—";
@@ -27,7 +29,7 @@ const NOT_PROFICIENT: &str = "○";
 #[derive(Default)]
 pub struct OverviewTab {
     popup: Option<HitPointPopup>,
-    message: Option<String>,
+    pub(crate) message: TimedMessage,
 }
 
 struct HitPointPopup {
@@ -59,7 +61,7 @@ impl OverviewTab {
         catalog: &Catalog,
         character: &mut Character,
     ) -> bool {
-        self.message = None;
+        self.message.clear();
 
         if let Some(mut popup) = self.popup.take() {
             match key.code {
@@ -95,8 +97,9 @@ impl OverviewTab {
         let Ok(amount) = popup.amount.parse::<u32>() else {
             return;
         };
-        self.message =
-            Some(change_hit_points(popup.action, amount, catalog, character).unwrap_or_else(|e| e));
+        self.message.show(
+            change_hit_points(popup.action, amount, catalog, character).unwrap_or_else(|e| e),
+        );
     }
 
     pub fn render(&self, area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character) {
@@ -104,7 +107,7 @@ impl OverviewTab {
         let [main_area, help_area] = Layout::vertical([Min(0), Length(1)]).areas(area);
         render(main_area, buf, catalog, character);
 
-        match &self.message {
+        match self.message.text() {
             Some(message) => Line::from(format!(" {message}"))
                 .fg(tailwind::AMBER.c400)
                 .render(help_area, buf),

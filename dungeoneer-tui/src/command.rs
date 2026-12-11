@@ -7,6 +7,7 @@ use dungeoneer_types::dice::{DiceTerm, RollResult};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
+use crate::message::MESSAGE_DURATION;
 use crate::tabs::inventory::{centered, tab_block};
 use crate::tabs::overview::{change_hit_points, HitPointAction};
 use dungeoneer_api::character::ability_scores;
@@ -102,9 +103,6 @@ const COMMANDS: &[Command] = &[
 pub enum CommandAction {
     Quit,
 }
-
-/// How long a command's result stays at the bottom of the screen.
-const MESSAGE_DURATION: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub struct CommandLine {

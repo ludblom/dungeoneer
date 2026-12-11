@@ -1,6 +1,7 @@
 mod app;
 mod command;
 mod confirm;
+mod message;
 mod select;
 mod tabs;
 
