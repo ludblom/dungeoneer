@@ -1,0 +1,19 @@
+[package]
+name = "ratadnd-tui"
+description = "TUI to the Dungeneer app"
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ratatui = "0.30"
+color-eyre = "0.6.5"
+strum = { version = "0.28", features = ["derive"] }
+
+ratadnd-api = { path = "../ratadnd-api" }
+ratadnd-types = { path = "../ratadnd-types" }

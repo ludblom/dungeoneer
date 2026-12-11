@@ -1,4 +1,4 @@
-# Dungeoneer
+# Ratadnd
 
 This is my personal project and work on it when I have time to do so.
 
@@ -9,21 +9,21 @@ and other features implemented.
 
 The project consists of one binary and two libraries:
 
-- `dungeoneer-tui`
+- `ratadnd-tui`
 
   The binary, and contain all the logic that the user sees. Optimally, no other
   logic should be contained here, but strictly the TUI and calls to the API.
 
-- `dungeoneer-api`
+- `ratadnd-api`
 
-  This is the API for the TUI. The package is not dependent on `dungeoneer-tui`,
-  but is dependent on `dungeoneer-types`. It should contain the various logic
+  This is the API for the TUI. The package is not dependent on `ratadnd-tui`,
+  but is dependent on `ratadnd-types`. It should contain the various logic
   that is needed and also loading the various JSON files that describe items,
-  characters, classes and so on. Error types stay in `dungeoneer-api`, because
+  characters, classes and so on. Error types stay in `ratadnd-api`, because
   Rust requires an error's `Display` impl to live in the same crate as the
   error.
 
-- `dungeoneer-types`
+- `ratadnd-types`
 
   Only contains the various data structures that are needed, nothing more.
   Should not be dependent on either of the other packages and not contain any
@@ -53,7 +53,7 @@ changes to and expand.
 The source code is licensed under the GNU General Public License v3.0, see
 [LICENSE](LICENSE).
 
-The game rules data in `dungeoneer-api/data/` comes from the
+The game rules data in `ratadnd-api/data/` comes from the
 [5e-srd-api](https://github.com/5e-bits/5e-srd-api) project by 5e-bits
 (`packages/5e-database/src/2014/en`) and is based on the 2014 rules.
 
@@ -63,4 +63,4 @@ This work includes material taken from the System Reference Document 5.1 ("SRD
 licensed under the Creative Commons Attribution 4.0 International License
 available at <https://creativecommons.org/licenses/by/4.0/legalcode>.
 
-Dungeoneer is not affiliated with or endorsed by Wizards of the Coast.
+Ratadnd is not affiliated with or endorsed by Wizards of the Coast.
