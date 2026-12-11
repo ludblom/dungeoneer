@@ -10,17 +10,17 @@ use strum::{Display, EnumIter, FromRepr};
 #[derive(Default, Clone, Copy, PartialEq, Eq, Display, FromRepr, EnumIter)]
 pub enum SelectedTab {
     #[default]
-    #[strum(to_string = "Overview")]
+    #[strum(to_string = "1:Overview")]
     Overview,
-    #[strum(to_string = "Weapons")]
+    #[strum(to_string = "2:Weapons")]
     Weapons,
-    #[strum(to_string = "Spells")]
+    #[strum(to_string = "3:Spells")]
     Spells,
-    #[strum(to_string = "Resources")]
+    #[strum(to_string = "4:Resources")]
     Resources,
-    #[strum(to_string = "Inventory")]
+    #[strum(to_string = "5:Inventory")]
     Inventory,
-    #[strum(to_string = "Description")]
+    #[strum(to_string = "6:Description")]
     Description,
 }
 
