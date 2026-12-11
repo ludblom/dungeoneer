@@ -4,7 +4,7 @@ use dungeoneer_types::character::money::{CoinUnit, Wallet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoneyError {
-    NotEnough { have: i64, need: i64 },
+    NotEnough { have: u64, need: u64 },
     TooMany,
 }
 
@@ -21,7 +21,7 @@ impl fmt::Display for MoneyError {
 
 impl std::error::Error for MoneyError {}
 
-pub fn coins_mut(wallet: &mut Wallet, unit: CoinUnit) -> &mut i64 {
+pub fn coins_mut(wallet: &mut Wallet, unit: CoinUnit) -> &mut u64 {
     match unit {
         CoinUnit::Pp => &mut wallet.pp,
         CoinUnit::Gp => &mut wallet.gp,
@@ -31,15 +31,18 @@ pub fn coins_mut(wallet: &mut Wallet, unit: CoinUnit) -> &mut i64 {
     }
 }
 
-pub fn change_coins(wallet: &mut Wallet, unit: CoinUnit, amount: i64) -> Result<i64, MoneyError> {
+pub fn change_coins(wallet: &mut Wallet, unit: CoinUnit, amount: i64) -> Result<u64, MoneyError> {
     let coins = coins_mut(wallet, unit);
-    let new_total = coins.checked_add(amount).ok_or(MoneyError::TooMany)?;
-    if new_total < 0 {
-        return Err(MoneyError::NotEnough {
-            have: *coins,
-            need: -amount,
-        });
-    }
+    let new_total = match coins.checked_add_signed(amount) {
+        Some(total) => total,
+        None if amount < 0 => {
+            return Err(MoneyError::NotEnough {
+                have: *coins,
+                need: amount.unsigned_abs(),
+            })
+        }
+        None => return Err(MoneyError::TooMany),
+    };
     *coins = new_total;
     Ok(new_total)
 }

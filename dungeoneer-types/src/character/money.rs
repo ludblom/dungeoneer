@@ -12,9 +12,9 @@ pub enum CoinUnit {
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Wallet {
-    pub pp: i64,
-    pub gp: i64,
-    pub ep: i64,
-    pub sp: i64,
-    pub cp: i64,
+    pub pp: u64,
+    pub gp: u64,
+    pub ep: u64,
+    pub sp: u64,
+    pub cp: u64,
 }
