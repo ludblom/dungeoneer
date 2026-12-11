@@ -253,6 +253,7 @@ impl App {
                 buf,
                 &self.catalog.items,
                 &self.character.inventory,
+                &self.character.wallet,
             ),
             tab => tab.render(inner_area, buf),
         }

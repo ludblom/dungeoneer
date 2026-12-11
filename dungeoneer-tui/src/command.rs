@@ -7,7 +7,9 @@ use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
 
 use crate::tabs::overview::{change_hit_points, HitPointAction};
 use dungeoneer_api::character::ability_scores;
+use dungeoneer_api::character::money::change_coins;
 use dungeoneer_api::character::rest::{long_rest, short_rest};
+use dungeoneer_types::character::money::CoinUnit;
 
 pub struct CommandContext<'a> {
     pub catalog: &'a Catalog,
@@ -26,6 +28,31 @@ enum Output {
 }
 
 const COMMANDS: &[Command] = &[
+    Command {
+        names: &["CurrencyPlatinum", "pp"],
+        usage: "CurrencyPlatinum -5",
+        run: |args, ctx| modify_currency(CoinUnit::Pp, "CurrencyPlatinum", args, ctx),
+    },
+    Command {
+        names: &["CurrencyGold", "gp"],
+        usage: "CurrencyGold -5",
+        run: |args, ctx| modify_currency(CoinUnit::Gp, "CurrencyGold", args, ctx),
+    },
+    Command {
+        names: &["CurrencyElectrum", "ep"],
+        usage: "CurrencyElectrum -5",
+        run: |args, ctx| modify_currency(CoinUnit::Ep, "CurrencyElectrum", args, ctx),
+    },
+    Command {
+        names: &["CurrencySilver", "sp"],
+        usage: "CurrencySilver -5",
+        run: |args, ctx| modify_currency(CoinUnit::Sp, "CurrencySilver", args, ctx),
+    },
+    Command {
+        names: &["CurrencyCopper", "cp"],
+        usage: "CurrencyCopper -5",
+        run: |args, ctx| modify_currency(CoinUnit::Cp, "CurrencyCopper", args, ctx),
+    },
     Command {
         names: &["Roll", "r"],
         usage: "Roll 4d6 2d8 +3",
@@ -287,6 +314,23 @@ fn error_line(message: String) -> Line<'static> {
     Line::from(message).fg(tailwind::RED.c400)
 }
 
+fn modify_currency(
+    unit: CoinUnit,
+    name: &str,
+    args: &str,
+    context: &mut CommandContext<'_>,
+) -> Result<Output, String> {
+    let amount = args
+        .trim()
+        .parse::<i64>()
+        .map_err(|_| format!("{name}: expected an amount, e.g. :{name} +5 or :{name} -5"))?;
+    let total = change_coins(&mut context.character.wallet, unit, amount)
+        .map_err(|e| format!("{name}: {e}"))?;
+    Ok(Output::Message(Line::from(format!(
+        "{name}: you now have {total}"
+    ))))
+}
+
 fn roll(args: &str, _context: &mut CommandContext<'_>) -> Result<Output, String> {
     let terms = parse_dice(args).map_err(|e| format!("Roll: {e}"))?;
     Ok(Output::Message(roll_line(&roll_terms(&terms))))
@@ -412,6 +456,11 @@ mod tests {
         assert_eq!(
             shown(&line),
             [
+                "CurrencyPlatinum",
+                "CurrencyGold",
+                "CurrencyElectrum",
+                "CurrencySilver",
+                "CurrencyCopper",
                 "Roll",
                 "Damage",
                 "Heal",

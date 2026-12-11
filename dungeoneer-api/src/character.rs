@@ -3,6 +3,7 @@ pub mod attack;
 pub mod class;
 pub mod hit_points;
 pub mod inventory;
+pub mod money;
 pub mod race;
 pub mod resources;
 pub mod rest;

@@ -5,7 +5,7 @@ use dungeoneer_api::character::inventory::{
 };
 use dungeoneer_api::equipment::weapons::{base_weapon, base_weapon_choices, BaseWeapon};
 use dungeoneer_types::character::inventory::{Inventory, InventoryEntry};
-use dungeoneer_types::character::money::CoinUnit;
+use dungeoneer_types::character::money::{CoinUnit, Wallet};
 use dungeoneer_types::equipment::armor::{ArmorCategory, ArmorStats};
 use dungeoneer_types::equipment::item::Cost;
 use dungeoneer_types::equipment::item::{Item, ItemKind};
@@ -299,10 +299,14 @@ impl InventoryTab {
         buf: &mut Buffer,
         items: &ItemCatalog,
         inventory: &Inventory,
+        wallet: &Wallet,
     ) {
         use Constraint::*;
-        let [panels_area, carried_area, help_area] =
-            Layout::vertical([Min(0), Length(1), Length(1)]).areas(area);
+        let [wallet_area, panels_area, carried_area, help_area] =
+            Layout::vertical([Length(3), Min(0), Length(1), Length(1)]).areas(area);
+        Paragraph::new(wallet_line(wallet))
+            .block(tab_block(" Currency "))
+            .render(wallet_area, buf);
         let [table_area, details_area] =
             Layout::horizontal([Percentage(60), Percentage(40)]).areas(panels_area);
 
@@ -763,6 +767,22 @@ fn format_weight(pounds: f32) -> String {
     } else {
         format!("{pounds} lb")
     }
+}
+
+fn wallet_line(wallet: &Wallet) -> Line<'static> {
+    let coins = [
+        ("PP", wallet.pp, tailwind::SLATE.c300),
+        ("GP", wallet.gp, tailwind::AMBER.c400),
+        ("EP", wallet.ep, tailwind::SKY.c300),
+        ("SP", wallet.sp, tailwind::ZINC.c400),
+        ("CP", wallet.cp, tailwind::ORANGE.c600),
+    ];
+    let mut spans = Vec::new();
+    for (label, amount, color) in coins {
+        spans.push(format!("{label} ").bold().fg(color));
+        spans.push(format!("{amount:<6}").into());
+    }
+    Line::from(spans)
 }
 
 fn format_cost(cost: Cost) -> String {
