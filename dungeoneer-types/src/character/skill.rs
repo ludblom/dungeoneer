@@ -68,3 +68,10 @@ impl Skill {
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkillFrom {
+    Race(String),
+    Background(String),
+    Class(String),
+}

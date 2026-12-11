@@ -8,7 +8,7 @@ use dungeoneer_api::character::race::{darkvision, race_name, racial_defenses};
 use dungeoneer_api::character::skill::{passive_score, skill_ability, skill_modifier};
 use dungeoneer_api::character::{
     ability_scores, armor_class, character_level, initiative, proficiencies, proficiency_bonus,
-    saving_throw, walking_speed, ScoreError,
+    saving_throw, walking_speed, ProficiencyError, ScoreError,
 };
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::defense::Defense;
@@ -201,14 +201,13 @@ fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character
     };
     let scores = scores.unwrap_or(character.base_scores);
 
-    let proficiencies = proficiencies(character, &catalog.classes);
-    let class_problem = match &proficiencies {
-        Ok(_) => None,
-        Err(ClassError::NoClass) => Some("no class"),
-        Err(ClassError::DuplicateClass(_)) => Some("same class twice"),
-        Err(ClassError::UnknownClass(_)) => Some("unknown class"),
-        Err(_) => Some("invalid class choices"),
-    };
+    let proficiencies = proficiencies(
+        character,
+        &catalog.races,
+        &catalog.backgrounds,
+        &catalog.classes,
+    );
+    let class_problem = proficiencies.as_ref().err().map(proficiency_problem);
     let proficiencies = proficiencies.unwrap_or_default();
 
     let [top, bottom] = Layout::vertical([Length(5), Min(0)]).areas(area);
@@ -268,6 +267,28 @@ fn render(area: Rect, buf: &mut Buffer, catalog: &Catalog, character: &Character
         &scores,
     );
     render_defenses(defenses_area, buf, catalog, character);
+}
+
+pub(crate) fn proficiency_problem(error: &ProficiencyError) -> String {
+    match error {
+        ProficiencyError::Background(error) => error.to_string(),
+        ProficiencyError::DuplicateSkill(skill) => {
+            format!("{} proficiency comes from two places", skill.name())
+        }
+        ProficiencyError::Class(ClassError::NoClass) => "no class".to_string(),
+        ProficiencyError::Class(ClassError::DuplicateClass(_)) => "same class twice".to_string(),
+        ProficiencyError::Class(ClassError::UnknownClass(_)) => "unknown class".to_string(),
+        ProficiencyError::Class(ClassError::WrongNumberOfChoices { expected, got }) => {
+            format!("class skill_choices should have {expected} skills, found {got}")
+        }
+        ProficiencyError::Class(ClassError::InvalidChoice(skill)) => {
+            format!("{} is not a class skill option", skill.name())
+        }
+        ProficiencyError::Class(ClassError::DuplicateChoice(skill)) => {
+            format!("{} is in skill_choices twice", skill.name())
+        }
+        ProficiencyError::Class(_) => "invalid class".to_string(),
+    }
 }
 
 fn render_abilities(area: Rect, buf: &mut Buffer, title: &str, scores: &AbilityScores) {

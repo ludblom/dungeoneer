@@ -1,5 +1,6 @@
 pub mod ability;
 pub mod attack;
+pub mod background;
 pub mod class;
 pub mod hit_points;
 pub mod inventory;
@@ -13,38 +14,74 @@ pub mod spellcasting;
 pub mod spells;
 
 use dungeoneer_types::character::ability::{Ability, AbilityScores};
-use dungeoneer_types::character::skill::Skill;
+use dungeoneer_types::character::skill::{Skill, SkillFrom};
 use dungeoneer_types::character::Character;
 use dungeoneer_types::character::Proficiencies;
 use dungeoneer_types::equipment::armor::ArmorCategory;
 
-use crate::catalog::{ClassCatalog, ItemCatalog, RaceCatalog};
+use crate::catalog::{BackgroundCatalog, ClassCatalog, ItemCatalog, RaceCatalog};
 use crate::character::ability::{ability_modifier, add};
+use crate::character::background::{background_name, background_skills, BackgroundError};
 use crate::character::class::{
-    class_improvements, class_selections, class_skills, selected_class, starting_class,
+    class_improvements, class_name, class_selections, class_skills, selected_class, starting_class,
     unarmored_defenses, ClassError,
 };
 use crate::character::inventory::equipped_armor;
-use crate::character::race::{racial_ability_bonuses, RaceError};
+use crate::character::race::{racial_ability_bonuses, racial_skills, RaceError};
 use crate::equipment::armor;
 use crate::equipment::magic_items::{item_bonuses, item_unarmored_defenses};
 
-pub fn proficiencies(
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProficiencyError {
+    Background(BackgroundError),
+    Class(ClassError),
+    DuplicateSkill(Skill),
+}
+
+pub fn skill_sources(
     character: &Character,
+    races: &RaceCatalog,
+    backgrounds: &BackgroundCatalog,
     classes: &ClassCatalog,
-) -> Result<Proficiencies, ClassError> {
-    let starting = starting_class(character)?;
-    let mut skills: Vec<Skill> = Vec::new();
-    for (i, selection) in class_selections(character)?.iter().enumerate() {
-        for skill in class_skills(selection, classes, i == 0)? {
-            if skills.contains(&skill) {
-                return Err(ClassError::DuplicateChoice(skill));
-            }
-            skills.push(skill);
+) -> Result<Vec<(Skill, SkillFrom)>, ProficiencyError> {
+    let mut found = racial_skills(&character.race, races);
+    if let Some(background) = &character.background {
+        let from = SkillFrom::Background(background_name(background, backgrounds));
+        let skills =
+            background_skills(background, backgrounds).map_err(ProficiencyError::Background)?;
+        found.extend(skills.into_iter().map(|skill| (skill, from.clone())));
+    }
+    let selections = class_selections(character).map_err(ProficiencyError::Class)?;
+    for (i, selection) in selections.iter().enumerate() {
+        let from = SkillFrom::Class(class_name(selection, classes));
+        let chosen = class_skills(selection, classes, i == 0).map_err(ProficiencyError::Class)?;
+        found.extend(chosen.into_iter().map(|skill| (skill, from.clone())));
+    }
+    for (i, (skill, _)) in found.iter().enumerate() {
+        if found[..i].iter().any(|(earlier, _)| earlier == skill) {
+            return Err(ProficiencyError::DuplicateSkill(*skill));
         }
     }
+    Ok(found)
+}
+
+pub fn proficiencies(
+    character: &Character,
+    races: &RaceCatalog,
+    backgrounds: &BackgroundCatalog,
+    classes: &ClassCatalog,
+) -> Result<Proficiencies, ProficiencyError> {
+    let starting = starting_class(character).map_err(ProficiencyError::Class)?;
+    let skills = skill_sources(character, races, backgrounds, classes)?
+        .into_iter()
+        .map(|(skill, _)| skill)
+        .collect();
+    let saving_throws = selected_class(starting, classes)
+        .map_err(ProficiencyError::Class)?
+        .saving_throws
+        .clone();
     Ok(Proficiencies {
-        saving_throws: selected_class(starting, classes)?.saving_throws.clone(),
+        saving_throws,
         skills,
     })
 }
@@ -155,6 +192,7 @@ mod tests {
     use super::*;
     use crate::catalog::Catalog;
     use crate::character::inventory::{add_item, set_attuned, set_equipped};
+    use dungeoneer_types::character::background::{BackgroundSelection, CustomBackground};
     use dungeoneer_types::character::class::ClassSelection;
     use dungeoneer_types::character::race::RaceSelection;
 
@@ -389,7 +427,13 @@ mod tests {
             hit_point_rolls: Vec::new(),
             spells: Default::default(),
         }];
-        let proficiencies = proficiencies(&fighter, &catalog.classes).unwrap();
+        let proficiencies = proficiencies(
+            &fighter,
+            &catalog.races,
+            &catalog.backgrounds,
+            &catalog.classes,
+        )
+        .unwrap();
         assert_eq!(proficiencies.saving_throws, [Ability::Str, Ability::Con]);
         assert_eq!(proficiencies.skills, [Skill::Athletics, Skill::Perception]);
     }
@@ -417,7 +461,13 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let found = proficiencies(&rogue, &catalog.classes).unwrap();
+        let found = proficiencies(
+            &rogue,
+            &catalog.races,
+            &catalog.backgrounds,
+            &catalog.classes,
+        )
+        .unwrap();
         assert_eq!(found.saving_throws, [Ability::Dex, Ability::Int]);
         assert_eq!(found.skills.len(), 5);
         assert!(found.skills.contains(&Skill::Performance));
@@ -426,16 +476,134 @@ mod tests {
 
         rogue.classes[1].skill_choices = vec![Skill::Stealth];
         assert_eq!(
-            proficiencies(&rogue, &catalog.classes),
-            Err(ClassError::DuplicateChoice(Skill::Stealth))
+            proficiencies(
+                &rogue,
+                &catalog.races,
+                &catalog.backgrounds,
+                &catalog.classes
+            ),
+            Err(ProficiencyError::DuplicateSkill(Skill::Stealth))
         );
         rogue.classes[1].skill_choices = vec![Skill::Performance, Skill::History];
         assert_eq!(
-            proficiencies(&rogue, &catalog.classes),
-            Err(ClassError::WrongNumberOfChoices {
+            proficiencies(
+                &rogue,
+                &catalog.races,
+                &catalog.backgrounds,
+                &catalog.classes
+            ),
+            Err(ProficiencyError::Class(ClassError::WrongNumberOfChoices {
                 expected: 1,
                 got: 2
-            })
+            }))
+        );
+    }
+
+    fn sorcerer(race: &str, subrace: Option<&str>) -> Character {
+        let mut sorcerer = character(race, subrace, 10);
+        sorcerer.classes = vec![ClassSelection {
+            class: "sorcerer".to_string(),
+            level: 1,
+            skill_choices: vec![Skill::Arcana, Skill::Deception],
+            ..Default::default()
+        }];
+        sorcerer
+    }
+
+    #[test]
+    fn proficiencies_from_race_background_and_class() {
+        let catalog = Catalog::load().unwrap();
+        let mut elf = sorcerer("elf", Some("high-elf"));
+        let found =
+            proficiencies(&elf, &catalog.races, &catalog.backgrounds, &catalog.classes).unwrap();
+        assert_eq!(
+            found.skills,
+            [Skill::Perception, Skill::Arcana, Skill::Deception]
+        );
+
+        elf.background = Some(BackgroundSelection::Custom(CustomBackground {
+            name: "Sage".to_string(),
+            skills: vec![Skill::History, Skill::Performance],
+            feature: None,
+        }));
+        let found =
+            skill_sources(&elf, &catalog.races, &catalog.backgrounds, &catalog.classes).unwrap();
+        let race = SkillFrom::Race("Keen Senses".to_string());
+        let background = SkillFrom::Background("Sage".to_string());
+        let class = SkillFrom::Class("Sorcerer".to_string());
+        assert_eq!(
+            found,
+            [
+                (Skill::Perception, race),
+                (Skill::History, background.clone()),
+                (Skill::Performance, background),
+                (Skill::Arcana, class.clone()),
+                (Skill::Deception, class)
+            ]
+        );
+    }
+
+    #[test]
+    fn srd_background_skills_come_from_the_catalog() {
+        let catalog = Catalog::load().unwrap();
+        let mut human = sorcerer("human", None);
+        human.background = Some(BackgroundSelection::Srd("acolyte".to_string()));
+        let found = skill_sources(
+            &human,
+            &catalog.races,
+            &catalog.backgrounds,
+            &catalog.classes,
+        )
+        .unwrap();
+        let acolyte = SkillFrom::Background("Acolyte".to_string());
+        assert_eq!(
+            found[..2],
+            [
+                (Skill::Insight, acolyte.clone()),
+                (Skill::Religion, acolyte)
+            ]
+        );
+        human.background = Some(BackgroundSelection::Srd("sage".to_string()));
+        assert_eq!(
+            proficiencies(
+                &human,
+                &catalog.races,
+                &catalog.backgrounds,
+                &catalog.classes
+            ),
+            Err(ProficiencyError::Background(
+                BackgroundError::UnknownBackground("sage".to_string())
+            ))
+        );
+    }
+
+    #[test]
+    fn a_skill_from_two_places_is_an_error() {
+        let catalog = Catalog::load().unwrap();
+        let mut elf = sorcerer("elf", None);
+        elf.background = Some(BackgroundSelection::Custom(CustomBackground {
+            name: "Sage".to_string(),
+            skills: vec![Skill::Perception],
+            feature: None,
+        }));
+        assert_eq!(
+            proficiencies(&elf, &catalog.races, &catalog.backgrounds, &catalog.classes),
+            Err(ProficiencyError::DuplicateSkill(Skill::Perception))
+        );
+        let mut human = sorcerer("human", None);
+        human.background = Some(BackgroundSelection::Custom(CustomBackground {
+            name: "Sage".to_string(),
+            skills: vec![Skill::Arcana],
+            feature: None,
+        }));
+        assert_eq!(
+            proficiencies(
+                &human,
+                &catalog.races,
+                &catalog.backgrounds,
+                &catalog.classes
+            ),
+            Err(ProficiencyError::DuplicateSkill(Skill::Arcana))
         );
     }
 

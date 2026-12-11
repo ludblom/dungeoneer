@@ -1,10 +1,11 @@
+pub mod description;
 pub mod inventory;
 pub mod overview;
 pub mod resources;
 pub mod spells;
 pub mod weapons;
 
-use ratatui::{prelude::*, style::palette::tailwind, widgets::*};
+use ratatui::{prelude::*, style::palette::tailwind};
 use strum::{Display, EnumIter, FromRepr};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Display, FromRepr, EnumIter)]
@@ -58,36 +59,6 @@ impl SelectedTab {
             SelectedTab::Resources => tailwind::NEUTRAL,
             SelectedTab::Inventory => tailwind::NEUTRAL,
             SelectedTab::Description => tailwind::NEUTRAL,
-        }
-    }
-
-    pub fn block(&self) -> Block<'static> {
-        Block::default()
-            .borders(Borders::ALL)
-            .border_set(symbols::border::PLAIN)
-            .padding(Padding::horizontal(1))
-            .border_style(self.palette().c700)
-    }
-
-    // TODO: Add Widgets here in seperate files to clean it all up a little bit
-    // https://docs.rs/ratatui/latest/ratatui/widgets/trait.Widget.html
-    fn render_tab_description(&self, area: Rect, buf: &mut Buffer) {
-        Paragraph::new("Description")
-            .block(self.block())
-            .render(area, buf)
-    }
-}
-
-impl Widget for SelectedTab {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        match self {
-            // These need the character, so the App renders them.
-            SelectedTab::Overview
-            | SelectedTab::Weapons
-            | SelectedTab::Spells
-            | SelectedTab::Resources
-            | SelectedTab::Inventory => {}
-            SelectedTab::Description => self.render_tab_description(area, buf),
         }
     }
 }

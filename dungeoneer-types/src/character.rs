@@ -1,5 +1,6 @@
 pub mod ability;
 pub mod attack;
+pub mod background;
 pub mod class;
 pub mod defense;
 pub mod hit_points;
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::character::ability::{Ability, AbilityScores};
+use crate::character::background::BackgroundSelection;
 use crate::character::class::ClassSelection;
 use crate::character::hit_points::HitPoints;
 use crate::character::inventory::Inventory;
@@ -28,6 +30,8 @@ pub struct Character {
     pub name: String,
     pub race: RaceSelection,
     pub classes: Vec<ClassSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<BackgroundSelection>,
     #[serde(default)]
     pub hit_points: HitPoints,
     #[serde(default)]

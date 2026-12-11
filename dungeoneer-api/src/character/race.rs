@@ -1,8 +1,10 @@
 use dungeoneer_types::character::ability::{Ability, AbilityBonus, AbilityScores};
 use dungeoneer_types::character::defense::Defense;
 use dungeoneer_types::character::race::{RaceSelection, Trait};
+use dungeoneer_types::character::skill::{Skill, SkillFrom};
 
 use crate::catalog::RaceCatalog;
+use crate::character::class::skill_from_index;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RaceError {
@@ -101,6 +103,18 @@ pub fn racial_traits<'a>(selection: &RaceSelection, races: &'a RaceCatalog) -> V
         .iter()
         .chain(subrace_traits)
         .filter_map(|r| races.race_trait(&r.index))
+        .collect()
+}
+
+pub fn racial_skills(selection: &RaceSelection, races: &RaceCatalog) -> Vec<(Skill, SkillFrom)> {
+    racial_traits(selection, races)
+        .iter()
+        .flat_map(|t| {
+            t.proficiencies
+                .iter()
+                .filter_map(|p| skill_from_index(&p.index))
+                .map(|skill| (skill, SkillFrom::Race(t.name.clone())))
+        })
         .collect()
 }
 

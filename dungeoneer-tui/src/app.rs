@@ -15,6 +15,7 @@ use strum::IntoEnumIterator;
 
 use crate::command::{CommandAction, CommandContext, CommandLine};
 use crate::confirm::{answer, render_confirm, Answer};
+use crate::tabs::description;
 use crate::tabs::inventory::InventoryTab;
 use crate::tabs::overview::OverviewTab;
 use crate::tabs::resources::ResourcesTab;
@@ -295,7 +296,9 @@ impl App {
                 &self.character.inventory,
                 &self.character.wallet,
             ),
-            tab => tab.render(inner_area, buf),
+            SelectedTab::Description => {
+                description::render(inner_area, buf, &self.catalog, &self.character)
+            }
         }
         self.render_saved_notice(command_area, buf);
         let cursor = self.command_line.render(command_area, inner_area, buf);

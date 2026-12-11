@@ -1,14 +1,17 @@
+mod backgrounds;
 mod classes;
 mod items;
 mod races;
 mod spells;
 
+pub use backgrounds::BackgroundCatalog;
 pub use classes::ClassCatalog;
 pub use items::ItemCatalog;
 pub use races::RaceCatalog;
 pub use spells::SpellCatalog;
 
 pub struct Catalog {
+    pub backgrounds: BackgroundCatalog,
     pub classes: ClassCatalog,
     pub items: ItemCatalog,
     pub races: RaceCatalog,
@@ -18,6 +21,7 @@ pub struct Catalog {
 impl Catalog {
     pub fn load() -> Result<Catalog, serde_json::Error> {
         Ok(Catalog {
+            backgrounds: BackgroundCatalog::load()?,
             classes: ClassCatalog::load()?,
             items: ItemCatalog::load()?,
             races: RaceCatalog::load()?,

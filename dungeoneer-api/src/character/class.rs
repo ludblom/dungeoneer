@@ -235,7 +235,7 @@ fn skill_choice_from(choices: &[Choice<ProficiencyOption>]) -> Option<SkillChoic
     })
 }
 
-fn skill_from_index(index: &str) -> Option<Skill> {
+pub(crate) fn skill_from_index(index: &str) -> Option<Skill> {
     let name = index.strip_prefix("skill-")?;
     Skill::deserialize(StrDeserializer::<Error>::new(name)).ok()
 }
