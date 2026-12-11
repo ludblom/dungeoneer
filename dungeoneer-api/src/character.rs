@@ -8,6 +8,7 @@ pub mod race;
 pub mod resources;
 pub mod rest;
 pub mod skill;
+pub mod spell_grants;
 pub mod spellcasting;
 pub mod spells;
 

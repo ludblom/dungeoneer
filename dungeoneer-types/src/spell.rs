@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::character::ability::{ability_from_ref, Ability};
 use crate::srd::ApiRef;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -27,6 +28,16 @@ pub struct Spell {
     pub classes: Vec<ApiRef>,
     #[serde(default)]
     pub subclasses: Vec<ApiRef>,
+    #[serde(default)]
+    pub attack_type: Option<String>,
+    #[serde(default)]
+    pub dc: Option<SpellSave>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SpellSave {
+    #[serde(rename = "dc_type", deserialize_with = "ability_from_ref")]
+    pub ability: Ability,
 }
 
 impl Spell {

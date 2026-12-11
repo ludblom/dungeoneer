@@ -18,7 +18,7 @@ use crate::character::hit_points::HitPoints;
 use crate::character::inventory::Inventory;
 use crate::character::money::Wallet;
 use crate::character::race::RaceSelection;
-use crate::character::spellcasting::ExpendedSlots;
+use crate::character::spellcasting::{ExpendedSlots, SpellGrant};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Character {
@@ -31,6 +31,8 @@ pub struct Character {
     pub expended_slots: ExpendedSlots,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expended_resources: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_grants: Vec<SpellGrant>,
     pub base_scores: AbilityScores,
     pub inventory: Inventory,
     pub wallet: Wallet,

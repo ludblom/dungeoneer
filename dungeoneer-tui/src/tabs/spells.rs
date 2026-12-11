@@ -1,13 +1,18 @@
 use dungeoneer_api::catalog::Catalog;
 use dungeoneer_api::character::ability_scores;
+use dungeoneer_api::character::spell_grants::{
+    add_granted_spell, remove_granted_spell, spell_origins,
+};
 use dungeoneer_api::character::spellcasting::{
     expend_slot, remaining_slots, restore_slot, spell_slots, spellcasters, SlotKind, SpellSlots,
 };
 use dungeoneer_api::character::spells::{
-    add_spell, cast_spell, character_spells, remove_spell, set_prepared, spell_limits,
-    spell_options, spell_problems, CharacterSpell, Preparation, SpellError, SpellList, SpellSource,
+    add_spell, cast_spell, character_spells, remove_spell, set_prepared, spell_attack_bonus,
+    spell_limits, spell_options, spell_problems, spell_save_dc, CharacterSpell, Preparation,
+    SpellError, SpellFrom, SpellHit, SpellList, SpellSource,
 };
-use dungeoneer_types::character::ability::AbilityScores;
+use dungeoneer_types::character::ability::{Ability, AbilityScores};
+use dungeoneer_types::character::spellcasting::SpellOrigin;
 use dungeoneer_types::character::Character;
 use dungeoneer_types::spell::Spell;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -20,7 +25,8 @@ const SPELLS_HELP: &str =
     "j/k move · a add · d remove · p prepare · c cast · Tab slots · : command · h/l tabs · q quit";
 const SLOTS_HELP: &str =
     "j/k move · u use slot · r restore slot · Tab spells · : command · h/l tabs · q quit";
-const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Esc close";
+const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Tab from · Esc close";
+const NEW_ORIGIN_HELP: &str = "type a name · ←/→ ability · Enter confirm · Tab from · Esc close";
 const REST_HINT: &str = ":LongRest restores HP and all slots · :ShortRest restores pact slots";
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -41,8 +47,41 @@ pub struct SpellsTab {
 
 struct AddSpellPopup {
     query: String,
-    results: Vec<(String, String)>,
+    results: Vec<(SpellFrom, String)>,
     table_state: TableState,
+    /// What the spells are added under, switched with Tab.
+    choices: Vec<AddFrom>,
+    choice: usize,
+    new_origin: NewOrigin,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum AddFrom {
+    /// Spells from the class spell lists, following the class rules.
+    Classes,
+    /// Any spell, under a racial trait or an origin the user named.
+    Origin(SpellOrigin, Ability),
+    /// Name a new origin, like a feat or an item.
+    NewOrigin,
+}
+
+/// The name and ability typed in for a new origin.
+struct NewOrigin {
+    name: String,
+    /// Index into `Ability::ALL`.
+    ability: usize,
+}
+
+impl Default for NewOrigin {
+    fn default() -> Self {
+        NewOrigin {
+            name: String::new(),
+            ability: Ability::ALL
+                .iter()
+                .position(|a| *a == Ability::Int)
+                .unwrap_or(0),
+        }
+    }
 }
 
 impl SpellsTab {
@@ -82,52 +121,65 @@ impl SpellsTab {
         character: &mut Character,
     ) -> bool {
         let scores = scores(catalog, character);
-        let known = character_spells(character, &catalog.classes, &catalog.spells);
+        let known = character_spells(character, &catalog.classes, &catalog.spells, &scores);
         let selected = clamp(self.spells_state.selected(), known.len());
         let current = selected
             .and_then(|row| known.get(row))
-            .map(|s| (s.class.clone(), s.spell.index.clone(), s.source, s.castable));
+            .map(|s| (s.from.clone(), s.spell.index.clone(), s.source, s.castable));
 
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => move_by(&mut self.spells_state, known.len(), 1),
             KeyCode::Char('k') | KeyCode::Up => move_by(&mut self.spells_state, known.len(), -1),
             KeyCode::Char('a') => self.open_popup(catalog, character),
             KeyCode::Char('d') => {
-                let Some((class, spell, source, _)) = current else {
+                let Some((from, spell, source, _)) = current else {
                     return true;
                 };
                 let name = spell_name(catalog, &spell);
-                self.message = Some(if source == SpellSource::AlwaysPrepared {
-                    format!("{name} is always prepared by your subclass")
-                } else {
-                    match remove_spell(character, &class, &spell) {
+                self.message = Some(match &from {
+                    _ if source == SpellSource::AlwaysPrepared => {
+                        format!("{name} is always prepared by your subclass")
+                    }
+                    SpellFrom::Grant(origin) => {
+                        match remove_granted_spell(character, origin, &spell) {
+                            Ok(()) => {
+                                format!("Removed {name} from {}", origin_name(catalog, origin))
+                            }
+                            Err(e) => spell_error(catalog, &e),
+                        }
+                    }
+                    SpellFrom::Class(class) => match remove_spell(character, class, &spell) {
                         Ok(SpellList::Spellbook) => format!("Removed {name} from the spellbook"),
                         Ok(SpellList::Prepared) => format!("{name} is no longer prepared"),
                         Ok(_) => format!("Forgot {name}"),
                         Err(e) => spell_error(catalog, &e),
-                    }
+                    },
                 });
             }
             KeyCode::Char('p') => {
-                let Some((class, spell, source, castable)) = current else {
+                let Some((from, spell, source, castable)) = current else {
                     return true;
                 };
                 let name = spell_name(catalog, &spell);
                 let prepare = !castable;
-                let result = match source {
-                    SpellSource::Cantrip => Err(format!(
+                let result = match (source, &from) {
+                    (SpellSource::Cantrip, _) => Err(format!(
                         "Cantrips are always ready, no need to prepare {name}"
                     )),
-                    SpellSource::AlwaysPrepared => {
+                    (SpellSource::Granted, _) | (_, SpellFrom::Grant(_)) => Err(format!(
+                        "Spells from {} are always ready, no need to prepare {name}",
+                        from_name(catalog, &from)
+                    )),
+                    (SpellSource::AlwaysPrepared, _) => {
                         Err(format!("{name} is always prepared by your subclass"))
                     }
-                    SpellSource::Prepared => Err(format!(
+                    (SpellSource::Prepared, _) => Err(format!(
                         "{} prepare from their class list, use a to prepare a spell or d to drop {name}",
-                        class_name(catalog, &class)
+                        from_name(catalog, &from)
                     )),
-                    _ => set_prepared(
+                    (_, SpellFrom::Class(class)) => set_prepared(
                         character,
-                        &class,
+                        class,
                         &spell,
                         prepare,
                         &catalog.classes,
@@ -143,7 +195,7 @@ impl SpellsTab {
                 });
             }
             KeyCode::Char('c') | KeyCode::Enter => {
-                let Some((class, spell, _, castable)) = current else {
+                let Some((from, spell, _, castable)) = current else {
                     return true;
                 };
                 let Some(found) = catalog.spells.get(&spell) else {
@@ -154,8 +206,9 @@ impl SpellsTab {
                     format!("{name} is not prepared, press p to prepare it")
                 } else {
                     let slots = spell_slots(character, &catalog.classes);
-                    match cast_spell(character, &class, found, &catalog.classes) {
-                        Ok(None) => format!("Cast {name}"),
+                    match cast_spell(character, &from, found, &catalog.classes) {
+                        Ok(None) if found.is_cantrip() => format!("Cast {name}"),
+                        Ok(None) => format!("Cast {name} without a spell slot"),
                         Ok(Some(kind)) => format!(
                             "Cast {name} with a {} ({} left)",
                             slot_name(&slots, kind),
@@ -209,14 +262,21 @@ impl SpellsTab {
     }
 
     fn open_popup(&mut self, catalog: &Catalog, character: &Character) {
-        if spellcasters(character, &catalog.classes, &scores(catalog, character)).is_empty() {
-            self.message = Some("Your classes can't cast spells yet".to_string());
-            return;
+        let mut choices = Vec::new();
+        if !spellcasters(character, &catalog.classes, &scores(catalog, character)).is_empty() {
+            choices.push(AddFrom::Classes);
         }
+        for (origin, ability) in spell_origins(character, &catalog.races) {
+            choices.push(AddFrom::Origin(origin, ability));
+        }
+        choices.push(AddFrom::NewOrigin);
         let mut popup = AddSpellPopup {
             query: String::new(),
             results: Vec::new(),
             table_state: TableState::default(),
+            choices,
+            choice: 0,
+            new_origin: NewOrigin::default(),
         };
         popup.update_results(catalog, character);
         self.popup = Some(popup);
@@ -231,38 +291,31 @@ impl SpellsTab {
     ) -> bool {
         match key.code {
             KeyCode::Esc => return false,
+            KeyCode::Tab | KeyCode::BackTab => {
+                let count = popup.choices.len();
+                popup.choice = if key.code == KeyCode::Tab {
+                    (popup.choice + 1) % count
+                } else {
+                    (popup.choice + count - 1) % count
+                };
+                popup.update_results(catalog, character);
+                return true;
+            }
+            _ => {}
+        }
+        if popup.current() == AddFrom::NewOrigin {
+            popup.handle_new_origin_key(key, catalog, character);
+            return true;
+        }
+        match key.code {
             KeyCode::Enter => {
                 let chosen = popup
                     .table_state
                     .selected()
                     .and_then(|row| popup.results.get(row))
                     .cloned();
-                if let Some((class, spell)) = chosen {
-                    let scores = scores(catalog, character);
-                    let name = spell_name(catalog, &spell);
-                    let added = add_spell(
-                        character,
-                        &class,
-                        &spell,
-                        &catalog.classes,
-                        &catalog.spells,
-                        &scores,
-                    );
-                    self.message = Some(match added {
-                        Ok(SpellList::Cantrips) => format!("Learned the cantrip {name}"),
-                        Ok(SpellList::Known) => format!("Learned {name}"),
-                        Ok(SpellList::Spellbook) => {
-                            format!("Copied {name} into the spellbook, press p to prepare it")
-                        }
-                        Ok(SpellList::Prepared) => format!("Prepared {name}"),
-                        Err(e) => spell_error(catalog, &e),
-                    });
-                    let row = character_spells(character, &catalog.classes, &catalog.spells)
-                        .iter()
-                        .position(|s| s.class == class && s.spell.index == spell);
-                    if row.is_some() {
-                        self.spells_state.select(row);
-                    }
+                if let Some((from, spell)) = chosen {
+                    self.add_chosen(popup, catalog, character, &from, &spell);
                 }
                 return false;
             }
@@ -279,6 +332,52 @@ impl SpellsTab {
             _ => {}
         }
         true
+    }
+
+    fn add_chosen(
+        &mut self,
+        popup: &AddSpellPopup,
+        catalog: &Catalog,
+        character: &mut Character,
+        from: &SpellFrom,
+        spell: &str,
+    ) {
+        let scores = scores(catalog, character);
+        let name = spell_name(catalog, spell);
+        self.message = Some(match (from, popup.current()) {
+            (SpellFrom::Grant(origin), AddFrom::Origin(_, ability)) => {
+                match add_granted_spell(character, origin, ability, spell, &catalog.spells) {
+                    Ok(()) => format!("Added {name} from {}", origin_name(catalog, origin)),
+                    Err(e) => spell_error(catalog, &e),
+                }
+            }
+            (SpellFrom::Class(class), _) => {
+                let added = add_spell(
+                    character,
+                    class,
+                    spell,
+                    &catalog.classes,
+                    &catalog.spells,
+                    &scores,
+                );
+                match added {
+                    Ok(SpellList::Cantrips) => format!("Learned the cantrip {name}"),
+                    Ok(SpellList::Known) => format!("Learned {name}"),
+                    Ok(SpellList::Spellbook) => {
+                        format!("Copied {name} into the spellbook, press p to prepare it")
+                    }
+                    Ok(SpellList::Prepared) => format!("Prepared {name}"),
+                    Err(e) => spell_error(catalog, &e),
+                }
+            }
+            _ => return,
+        });
+        let row = character_spells(character, &catalog.classes, &catalog.spells, &scores)
+            .iter()
+            .position(|s| s.from == *from && s.spell.index == spell);
+        if row.is_some() {
+            self.spells_state.select(row);
+        }
     }
 
     pub fn render(
@@ -315,7 +414,7 @@ impl SpellsTab {
             .block(tab_block(" Spellcasting "))
             .render(header_area, buf);
 
-        let known = character_spells(character, &catalog.classes, &catalog.spells);
+        let known = character_spells(character, &catalog.classes, &catalog.spells, &scores);
         let selected = clamp(self.spells_state.selected(), known.len());
         self.spells_state.select(selected);
         self.render_spells(spells_area, buf, catalog, &known);
@@ -354,7 +453,7 @@ impl SpellsTab {
         known: &[CharacterSpell<'_>],
     ) {
         use Constraint::*;
-        let several = known.iter().any(|k| k.class != known[0].class);
+        let several = known.iter().any(|k| k.from != known[0].from);
         let rows = known.iter().map(|known| {
             let spell = known.spell;
             let status = match known.source {
@@ -362,16 +461,17 @@ impl SpellsTab {
                 SpellSource::Prepared => "prepared",
                 SpellSource::Spellbook if known.castable => "prepared",
                 SpellSource::Spellbook => "in book",
-                SpellSource::Cantrip | SpellSource::Known => "",
+                SpellSource::Cantrip | SpellSource::Known | SpellSource::Granted => "",
             };
             let mut cells = vec![
                 Cell::from(level_label(spell.level)),
                 Cell::from(spell.name.clone()),
             ];
             if several {
-                cells.push(Cell::from(class_name(catalog, &known.class)));
+                cells.push(Cell::from(from_name(catalog, &known.from)));
             }
             cells.extend([
+                Cell::from(hit_label(known.hit)),
                 Cell::from(status),
                 Cell::from(short_casting_time(&spell.casting_time)),
                 Cell::from(spell.range.clone()),
@@ -387,11 +487,11 @@ impl SpellsTab {
         let mut titles = vec!["LVL", "NAME"];
         let mut widths = vec![Length(3), Fill(1)];
         if several {
-            titles.push("CLASS");
-            widths.push(Length(9));
+            titles.push("FROM");
+            widths.push(Length(12));
         }
-        titles.extend(["STATUS", "TIME", "RANGE", ""]);
-        widths.extend([Length(8), Length(8), Length(12), Length(3)]);
+        titles.extend(["HIT/DC", "STATUS", "TIME", "RANGE", ""]);
+        widths.extend([Length(6), Length(8), Length(8), Length(12), Length(3)]);
         let table = Table::new(rows, widths)
             .header(
                 Row::new(titles.into_iter().map(Cell::from))
@@ -461,24 +561,92 @@ impl SpellsTab {
 }
 
 impl AddSpellPopup {
+    fn current(&self) -> AddFrom {
+        self.choices[self.choice].clone()
+    }
+
+    fn handle_new_origin_key(&mut self, key: KeyEvent, catalog: &Catalog, character: &Character) {
+        let abilities = Ability::ALL.len();
+        let new = &mut self.new_origin;
+        match key.code {
+            KeyCode::Left => new.ability = (new.ability + abilities - 1) % abilities,
+            KeyCode::Right => new.ability = (new.ability + 1) % abilities,
+            KeyCode::Backspace => {
+                new.name.pop();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                new.name.push(c);
+            }
+            KeyCode::Enter => {
+                let name = new.name.trim().to_string();
+                if name.is_empty() {
+                    return;
+                }
+                let origin = SpellOrigin::Other(name);
+                let existing = self
+                    .choices
+                    .iter()
+                    .position(|c| matches!(c, AddFrom::Origin(o, _) if *o == origin));
+                self.choice = match existing {
+                    Some(index) => index,
+                    None => {
+                        let ability = Ability::ALL[new.ability];
+                        self.choices
+                            .insert(self.choice, AddFrom::Origin(origin, ability));
+                        self.choice
+                    }
+                };
+                self.new_origin = NewOrigin::default();
+                self.query.clear();
+                self.update_results(catalog, character);
+            }
+            _ => {}
+        }
+    }
+
     fn update_results(&mut self, catalog: &Catalog, character: &Character) {
         let query = self.query.to_lowercase();
-        let chosen = character_spells(character, &catalog.classes, &catalog.spells);
-        self.results = character
-            .classes
-            .iter()
-            .flat_map(|selection| {
-                spell_options(selection, &catalog.classes, &catalog.spells)
-                    .into_iter()
+        let chosen = character_spells(
+            character,
+            &catalog.classes,
+            &catalog.spells,
+            &scores(catalog, character),
+        );
+        let not_chosen = |from: &SpellFrom, spell: &Spell| {
+            !chosen
+                .iter()
+                .any(|c| c.from == *from && c.spell.index == spell.index)
+        };
+        self.results = match self.current() {
+            AddFrom::Classes => character
+                .classes
+                .iter()
+                .flat_map(|selection| {
+                    let from = SpellFrom::Class(selection.class.clone());
+                    spell_options(selection, &catalog.classes, &catalog.spells)
+                        .into_iter()
+                        .filter(|spell| spell.name.to_lowercase().contains(&query))
+                        .filter(|spell| not_chosen(&from, spell))
+                        .map(|spell| (from.clone(), spell.index.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .collect(),
+            AddFrom::Origin(origin, _) => {
+                let from = SpellFrom::Grant(origin);
+                let mut spells: Vec<&Spell> = catalog
+                    .spells
+                    .all()
                     .filter(|spell| spell.name.to_lowercase().contains(&query))
-                    .filter(|spell| {
-                        !chosen
-                            .iter()
-                            .any(|c| c.class == selection.class && c.spell.index == spell.index)
-                    })
-                    .map(|spell| (selection.class.clone(), spell.index.clone()))
-            })
-            .collect();
+                    .filter(|spell| not_chosen(&from, spell))
+                    .collect();
+                spells.sort_by(|a, b| (a.level, &a.name).cmp(&(b.level, &b.name)));
+                spells
+                    .into_iter()
+                    .map(|spell| (from.clone(), spell.index.clone()))
+                    .collect()
+            }
+            AddFrom::NewOrigin => Vec::new(),
+        };
         let first = (!self.results.is_empty()).then_some(0);
         self.table_state = TableState::default().with_selected(first);
     }
@@ -490,8 +658,57 @@ impl AddSpellPopup {
         let block = tab_block(" Add spell ");
         let inner = block.inner(area);
         block.render(area, buf);
-        let [search_area, list_area, help_area] =
-            Layout::vertical([Length(2), Min(0), Length(1)]).areas(inner);
+        let [from_area, search_area, list_area, help_area] =
+            Layout::vertical([Length(1), Length(2), Min(0), Length(1)]).areas(inner);
+
+        let label = match self.current() {
+            AddFrom::Classes => "Class spell lists".to_string(),
+            AddFrom::Origin(origin, ability) => {
+                format!(
+                    "{} ({})",
+                    origin_name(catalog, &origin),
+                    abbreviation(ability)
+                )
+            }
+            AddFrom::NewOrigin => "Other…".to_string(),
+        };
+        Line::from(vec![
+            "From: ".bold(),
+            label.fg(tailwind::AMBER.c400),
+            format!(
+                "   ({}/{}, Tab to change)",
+                self.choice + 1,
+                self.choices.len()
+            )
+            .dim(),
+        ])
+        .render(from_area, buf);
+
+        if self.current() == AddFrom::NewOrigin {
+            let new = &self.new_origin;
+            Paragraph::new(vec![
+                Line::from(vec![
+                    "Name: ".bold(),
+                    Span::from(new.name.as_str()),
+                    "_".slow_blink(),
+                ]),
+                Line::from(vec![
+                    "Ability: ".bold(),
+                    format!("◀ {} ▶", abbreviation(Ability::ALL[new.ability])).into(),
+                ]),
+                Line::default(),
+                Line::from(
+                    "Name what gives the spells, like a feat, an item or a gift from the DM.",
+                )
+                .dim(),
+                Line::from("Its spells use the ability you pick here for attacks and save DCs.")
+                    .dim(),
+            ])
+            .wrap(Wrap { trim: false })
+            .render(search_area.union(list_area), buf);
+            Line::from(NEW_ORIGIN_HELP).dim().render(help_area, buf);
+            return;
+        }
 
         Line::from(vec![
             "Search: ".bold(),
@@ -500,8 +717,8 @@ impl AddSpellPopup {
         ])
         .render(search_area, buf);
 
-        let several = character.classes.len() > 1;
-        let rows = self.results.iter().filter_map(|(class, index)| {
+        let several = self.current() == AddFrom::Classes && character.classes.len() > 1;
+        let rows = self.results.iter().filter_map(|(from, index)| {
             let spell = catalog.spells.get(index)?;
             let mut cells = vec![
                 Cell::from(level_label(spell.level)),
@@ -509,7 +726,7 @@ impl AddSpellPopup {
                 Cell::from(spell.school.name.as_str()).dim(),
             ];
             if several {
-                cells.push(Cell::from(class_name(catalog, class)).dim());
+                cells.push(Cell::from(from_name(catalog, from)).dim());
             }
             Some(Row::new(cells))
         });
@@ -531,9 +748,22 @@ fn caster_lines(
     scores: &AbilityScores,
 ) -> Vec<Line<'static>> {
     let casters = spellcasters(character, &catalog.classes, scores);
-    if casters.is_empty() {
+    let origins = spell_origins(character, &catalog.races);
+    if casters.is_empty() && origins.is_empty() {
         return vec![Line::from("No spellcasting yet.").dim()];
     }
+    // Pad the names so the numbers after them line up.
+    let width = casters
+        .iter()
+        .map(|caster| caster.name.chars().count())
+        .chain(
+            origins
+                .iter()
+                .map(|(origin, _)| origin_name(catalog, origin).chars().count()),
+        )
+        .max()
+        .unwrap_or(0)
+        + 2;
     let mut lines = Vec::new();
     for caster in casters {
         let Some(selection) = character.classes.iter().find(|s| s.class == caster.class) else {
@@ -552,7 +782,7 @@ fn caster_lines(
             }
         };
         let mut spans: Vec<Span<'static>> = vec![
-            format!("{:<10}", caster.name).bold(),
+            format!("{:<width$}", caster.name).bold(),
             format!(
                 "{}  Spell attack {}  Save DC {}   Cantrips ",
                 abbreviation(caster.ability),
@@ -590,6 +820,23 @@ fn caster_lines(
             );
         }
     }
+    for (origin, ability) in origins {
+        let count = character
+            .spell_grants
+            .iter()
+            .find(|grant| grant.origin == origin)
+            .map_or(0, |grant| grant.spells.len());
+        lines.push(Line::from(vec![
+            format!("{:<width$}", origin_name(catalog, &origin)).bold(),
+            format!(
+                "{}  Spell attack {}  Save DC {}   Spells {count}",
+                abbreviation(ability),
+                signed(spell_attack_bonus(character, scores, ability)),
+                spell_save_dc(character, scores, ability)
+            )
+            .into(),
+        ]));
+    }
     lines
 }
 
@@ -624,11 +871,24 @@ fn render_details(area: Rect, buf: &mut Buffer, catalog: &Catalog, known: &Chara
         SpellSource::AlwaysPrepared => "Always prepared (subclass)".to_string(),
         SpellSource::Spellbook if known.castable => "In spellbook, prepared".to_string(),
         SpellSource::Spellbook => "In spellbook, not prepared (p to prepare)".to_string(),
+        SpellSource::Granted => "Always ready".to_string(),
     };
     lines.push(stat_line(
         "Status",
-        format!("{status} · {}", class_name(catalog, &known.class)),
+        format!("{status} · {}", from_name(catalog, &known.from)),
     ));
+    let cast_with = abbreviation(known.ability);
+    match known.hit {
+        Some(SpellHit::Attack(bonus)) => lines.push(stat_line(
+            "Spell attack",
+            format!("{} (cast with {cast_with})", signed(bonus)),
+        )),
+        Some(SpellHit::Save { ability, dc }) => lines.push(stat_line(
+            "Saving throw",
+            format!("{} {dc} (cast with {cast_with})", abbreviation(ability)),
+        )),
+        None => {}
+    }
     for paragraph in &spell.desc {
         lines.push(Line::default());
         lines.push(Line::from(paragraph.clone()));
@@ -722,6 +982,33 @@ fn class_name(catalog: &Catalog, class: &str) -> String {
         .class(class)
         .map(|c| c.name.clone())
         .unwrap_or_else(|| class.to_string())
+}
+
+fn origin_name(catalog: &Catalog, origin: &SpellOrigin) -> String {
+    match origin {
+        SpellOrigin::Race(index) => catalog
+            .races
+            .race_trait(index)
+            .map(|t| t.name.clone())
+            .unwrap_or_else(|| index.clone()),
+        SpellOrigin::Other(name) => name.clone(),
+    }
+}
+
+fn from_name(catalog: &Catalog, from: &SpellFrom) -> String {
+    match from {
+        SpellFrom::Class(class) => class_name(catalog, class),
+        SpellFrom::Grant(origin) => origin_name(catalog, origin),
+    }
+}
+
+/// `+8` for an attack roll, `DEX 15` for a saving throw, empty otherwise.
+fn hit_label(hit: Option<SpellHit>) -> String {
+    match hit {
+        Some(SpellHit::Attack(bonus)) => signed(bonus),
+        Some(SpellHit::Save { ability, dc }) => format!("{} {dc}", abbreviation(ability)),
+        None => String::new(),
+    }
 }
 
 fn spell_name(catalog: &Catalog, index: &str) -> String {

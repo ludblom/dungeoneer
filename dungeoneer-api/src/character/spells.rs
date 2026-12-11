@@ -1,8 +1,8 @@
 use std::fmt;
 
-use dungeoneer_types::character::ability::AbilityScores;
+use dungeoneer_types::character::ability::{Ability, AbilityScores};
 use dungeoneer_types::character::class::ClassSelection;
-use dungeoneer_types::character::spellcasting::SpellChoices;
+use dungeoneer_types::character::spellcasting::{SpellChoices, SpellOrigin};
 use dungeoneer_types::character::Character;
 use dungeoneer_types::spell::Spell;
 
@@ -13,6 +13,7 @@ use crate::character::spellcasting::{
     casting, class_slots, expend_slot, is_pact_magic, level_spellcasting, spell_slots, SlotError,
     SlotKind,
 };
+use crate::character::{character_level, proficiency_bonus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preparation {
@@ -367,70 +368,140 @@ pub enum SpellSource {
     Spellbook,
     Prepared,
     AlwaysPrepared,
+    Granted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpellFrom {
+    Class(String),
+    Grant(SpellOrigin),
+}
+
+impl SpellFrom {
+    fn sort_key(&self) -> &str {
+        match self {
+            SpellFrom::Class(class) => class,
+            SpellFrom::Grant(SpellOrigin::Race(name) | SpellOrigin::Other(name)) => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpellHit {
+    Attack(i64),
+    Save { ability: Ability, dc: i64 },
+}
+
+pub fn spell_attack_bonus(character: &Character, scores: &AbilityScores, ability: Ability) -> i64 {
+    proficiency_bonus(character_level(character)) + ability_modifier(scores, ability)
+}
+
+pub fn spell_save_dc(character: &Character, scores: &AbilityScores, ability: Ability) -> i64 {
+    8 + spell_attack_bonus(character, scores, ability)
+}
+
+pub fn spell_hit(
+    spell: &Spell,
+    ability: Ability,
+    character: &Character,
+    scores: &AbilityScores,
+) -> Option<SpellHit> {
+    if spell.attack_type.is_some() {
+        return Some(SpellHit::Attack(spell_attack_bonus(
+            character, scores, ability,
+        )));
+    }
+    spell.dc.as_ref().map(|save| SpellHit::Save {
+        ability: save.ability,
+        dc: spell_save_dc(character, scores, ability),
+    })
 }
 
 #[derive(Debug, Clone)]
 pub struct CharacterSpell<'a> {
     pub spell: &'a Spell,
-    pub class: String,
+    pub from: SpellFrom,
     pub source: SpellSource,
     pub castable: bool,
+    pub ability: Ability,
+    pub hit: Option<SpellHit>,
 }
 
 pub fn character_spells<'a>(
     character: &Character,
     classes: &ClassCatalog,
     spells: &'a SpellCatalog,
+    scores: &AbilityScores,
 ) -> Vec<CharacterSpell<'a>> {
     let mut found: Vec<CharacterSpell<'a>> = Vec::new();
-    for selection in &character.classes {
-        if casting(selection, classes).is_none() {
-            continue;
-        }
-        let choices = &selection.spells;
-        let mut add = |index: &str, source: SpellSource, castable: bool| {
-            let Some(spell) = spells.get(index) else {
-                return;
-            };
-            let duplicate = found
-                .iter()
-                .any(|f| f.class == selection.class && f.spell.index == spell.index);
-            if !duplicate {
-                found.push(CharacterSpell {
-                    spell,
-                    class: selection.class.clone(),
-                    source,
-                    castable,
-                });
-            }
+    let mut add = |index: &str, from: &SpellFrom, ability: Ability, source, castable| {
+        let Some(spell) = spells.get(index) else {
+            return;
         };
+        let duplicate = found
+            .iter()
+            .any(|f| f.from == *from && f.spell.index == spell.index);
+        if !duplicate {
+            found.push(CharacterSpell {
+                spell,
+                from: from.clone(),
+                source,
+                castable,
+                ability,
+                hit: spell_hit(spell, ability, character, scores),
+            });
+        }
+    };
+    for selection in &character.classes {
+        let Some(spellcasting) = casting(selection, classes) else {
+            continue;
+        };
+        let from = SpellFrom::Class(selection.class.clone());
+        let ability = spellcasting.spellcasting_ability;
+        let choices = &selection.spells;
         for spell in &choices.cantrips {
-            add(spell, SpellSource::Cantrip, true);
+            add(spell, &from, ability, SpellSource::Cantrip, true);
         }
         for spell in always_prepared(selection, classes, spells) {
-            add(&spell.index, SpellSource::AlwaysPrepared, true);
+            add(
+                &spell.index,
+                &from,
+                ability,
+                SpellSource::AlwaysPrepared,
+                true,
+            );
         }
         match preparation(&selection.class) {
             Preparation::Known => {
                 for spell in &choices.known {
-                    add(spell, SpellSource::Known, true);
+                    add(spell, &from, ability, SpellSource::Known, true);
                 }
             }
             Preparation::Prepared => {
                 for spell in &choices.prepared {
-                    add(spell, SpellSource::Prepared, true);
+                    add(spell, &from, ability, SpellSource::Prepared, true);
                 }
             }
             Preparation::Spellbook => {
                 for spell in &choices.spellbook {
                     let prepared = choices.prepared.contains(spell);
-                    add(spell, SpellSource::Spellbook, prepared);
+                    add(spell, &from, ability, SpellSource::Spellbook, prepared);
                 }
             }
         }
     }
+    for grant in &character.spell_grants {
+        let from = SpellFrom::Grant(grant.origin.clone());
+        for spell in &grant.spells {
+            add(spell, &from, grant.ability, SpellSource::Granted, true);
+        }
+    }
     found.sort_by(|a, b| {
-        (a.spell.level, &a.spell.name, &a.class).cmp(&(b.spell.level, &b.spell.name, &b.class))
+        (a.spell.level, &a.spell.name, a.from.sort_key()).cmp(&(
+            b.spell.level,
+            &b.spell.name,
+            b.from.sort_key(),
+        ))
     });
     found
 }
@@ -503,10 +574,13 @@ pub fn spell_problems(
 
 pub fn cast_spell(
     character: &mut Character,
-    class: &str,
+    from: &SpellFrom,
     spell: &Spell,
     classes: &ClassCatalog,
 ) -> Result<Option<SlotKind>, SlotError> {
+    let SpellFrom::Class(class) = from else {
+        return Ok(None);
+    };
     if spell.is_cantrip() {
         return Ok(None);
     }
@@ -514,7 +588,7 @@ pub fn cast_spell(
     let pact = character
         .classes
         .iter()
-        .find(|s| s.class == class)
+        .find(|s| s.class == *class)
         .is_some_and(is_pact_magic);
     let kind = match slots.pact {
         Some(pact_slots) if pact && pact_slots.level >= spell.level => SlotKind::Pact,
@@ -710,11 +784,16 @@ mod tests {
                 allowed: 4
             })
         );
-        let castable: Vec<&str> = character_spells(&wizard, &catalog.classes, &catalog.spells)
-            .iter()
-            .filter(|s| s.castable)
-            .map(|s| s.spell.index.as_str())
-            .collect();
+        let castable: Vec<&str> = character_spells(
+            &wizard,
+            &catalog.classes,
+            &catalog.spells,
+            &wizard.base_scores,
+        )
+        .iter()
+        .filter(|s| s.castable)
+        .map(|s| s.spell.index.as_str())
+        .collect();
         assert_eq!(castable, ["mage-armor", "magic-missile", "shield", "sleep"]);
 
         prepare(&mut wizard, "sleep", false).unwrap();
@@ -737,7 +816,12 @@ mod tests {
             add(&mut cleric, &catalog, "bless"),
             Err(SpellError::AlwaysPrepared("bless".to_string()))
         );
-        let found = character_spells(&cleric, &catalog.classes, &catalog.spells);
+        let found = character_spells(
+            &cleric,
+            &catalog.classes,
+            &catalog.spells,
+            &cleric.base_scores,
+        );
         let always: Vec<&str> = found
             .iter()
             .filter(|s| s.source == SpellSource::AlwaysPrepared)
@@ -800,21 +884,98 @@ mod tests {
         let fire_bolt = catalog.spells.get("fire-bolt").unwrap();
         let shield = catalog.spells.get("shield").unwrap();
         let mut sorcerer = caster("sorcerer", 3, None);
+        let from = SpellFrom::Class("sorcerer".to_string());
         assert_eq!(
-            cast_spell(&mut sorcerer, "sorcerer", fire_bolt, &catalog.classes),
+            cast_spell(&mut sorcerer, &from, fire_bolt, &catalog.classes),
             Ok(None)
         );
         assert_eq!(
-            cast_spell(&mut sorcerer, "sorcerer", shield, &catalog.classes),
+            cast_spell(&mut sorcerer, &from, shield, &catalog.classes),
             Ok(Some(SlotKind::Spell(1)))
+        );
+        assert_eq!(sorcerer.expended_slots.spell_slots[0], 1);
+
+        let granted = SpellFrom::Grant(SpellOrigin::Other("Magic Initiate".to_string()));
+        assert_eq!(
+            cast_spell(&mut sorcerer, &granted, shield, &catalog.classes),
+            Ok(None)
         );
         assert_eq!(sorcerer.expended_slots.spell_slots[0], 1);
 
         let mut warlock = caster("warlock", 5, None);
         let burning_hands = catalog.spells.get("burning-hands").unwrap();
         assert_eq!(
-            cast_spell(&mut warlock, "warlock", burning_hands, &catalog.classes),
+            cast_spell(
+                &mut warlock,
+                &SpellFrom::Class("warlock".to_string()),
+                burning_hands,
+                &catalog.classes
+            ),
             Ok(Some(SlotKind::Pact))
+        );
+    }
+
+    #[test]
+    fn granted_spells_use_their_own_ability() {
+        let catalog = Catalog::load().unwrap();
+        let mut samson = caster("sorcerer", 3, None);
+        samson.base_scores.int = 12;
+        add(&mut samson, &catalog, "fire-bolt").unwrap();
+        add(&mut samson, &catalog, "burning-hands").unwrap();
+        let high_elf = SpellOrigin::Race("high-elf-cantrip".to_string());
+        crate::character::spell_grants::add_granted_spell(
+            &mut samson,
+            &high_elf,
+            Ability::Int,
+            "fire-bolt",
+            &catalog.spells,
+        )
+        .unwrap();
+
+        let found = character_spells(
+            &samson,
+            &catalog.classes,
+            &catalog.spells,
+            &samson.base_scores,
+        );
+        let summary: Vec<(&str, &SpellFrom, Option<SpellHit>)> = found
+            .iter()
+            .map(|s| (s.spell.index.as_str(), &s.from, s.hit))
+            .collect();
+        let sorcerer = SpellFrom::Class("sorcerer".to_string());
+        let granted = SpellFrom::Grant(high_elf);
+        assert_eq!(
+            summary,
+            [
+                ("fire-bolt", &granted, Some(SpellHit::Attack(3))),
+                ("fire-bolt", &sorcerer, Some(SpellHit::Attack(5))),
+                (
+                    "burning-hands",
+                    &sorcerer,
+                    Some(SpellHit::Save {
+                        ability: Ability::Dex,
+                        dc: 13
+                    })
+                ),
+            ]
+        );
+        assert_eq!(found[0].source, SpellSource::Granted);
+        assert_eq!(found[0].ability, Ability::Int);
+    }
+
+    #[test]
+    fn spells_without_attack_or_save_have_no_hit() {
+        let catalog = Catalog::load().unwrap();
+        let character = caster("cleric", 1, None);
+        let thaumaturgy = catalog.spells.get("thaumaturgy").unwrap();
+        assert_eq!(
+            spell_hit(
+                thaumaturgy,
+                Ability::Wis,
+                &character,
+                &character.base_scores
+            ),
+            None
         );
     }
 
