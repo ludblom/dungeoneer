@@ -27,7 +27,6 @@ const SLOTS_HELP: &str =
     "j/k move · u use slot · r restore slot · Tab spells · : command · h/l tabs · q quit";
 const POPUP_HELP: &str = "type to search · ↑/↓ move · Enter add · Tab from · Esc close";
 const NEW_ORIGIN_HELP: &str = "type a name · ←/→ ability · Enter confirm · Tab from · Esc close";
-const REST_HINT: &str = ":LongRest restores HP and all slots · :ShortRest restores pact slots";
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Focus {
@@ -393,13 +392,9 @@ impl SpellsTab {
         let kinds = slot_kinds(&slots);
         let header_lines = caster_lines(catalog, character, &scores);
 
-        let [header_area, panels_area, hint_area, help_area] = Layout::vertical([
-            Length(header_lines.len() as u16 + 2),
-            Min(0),
-            Length(1),
-            Length(1),
-        ])
-        .areas(area);
+        let [header_area, panels_area, help_area] =
+            Layout::vertical([Length(header_lines.len() as u16 + 2), Min(0), Length(1)])
+                .areas(area);
         let [left_area, details_area] =
             Layout::horizontal([Percentage(60), Percentage(40)]).areas(panels_area);
         let slots_height = if kinds.is_empty() {
@@ -426,9 +421,6 @@ impl SpellsTab {
                 .render(details_area, buf),
         }
 
-        Line::from(format!(" {REST_HINT}"))
-            .dim()
-            .render(hint_area, buf);
         let help = match self.focus {
             Focus::Spells => SPELLS_HELP,
             Focus::Slots => SLOTS_HELP,

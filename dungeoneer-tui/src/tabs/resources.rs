@@ -12,7 +12,6 @@ use crate::tabs::inventory::{centered, tab_block};
 
 const HELP: &str =
     "j/k move · u use · r restore · U/R use/restore an amount · : command · h/l tabs · q quit";
-const REST_HINT: &str = ":ShortRest restores short rest resources · :LongRest restores everything";
 const MAX_DOTS: u32 = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -156,8 +155,7 @@ impl ResourcesTab {
         let selected = clamp(self.table_state.selected(), all.len());
         self.table_state.select(selected);
 
-        let [table_area, hint_area, help_area] =
-            Layout::vertical([Min(0), Length(1), Length(1)]).areas(area);
+        let [table_area, help_area] = Layout::vertical([Min(0), Length(1)]).areas(area);
 
         if all.is_empty() {
             Paragraph::new("No limited-use class or racial resources.".dim())
@@ -189,9 +187,6 @@ impl ResourcesTab {
             StatefulWidget::render(table, table_area, buf, &mut self.table_state);
         }
 
-        Line::from(format!(" {REST_HINT}"))
-            .dim()
-            .render(hint_area, buf);
         match &self.message {
             Some(message) => Line::from(format!(" {message}"))
                 .fg(tailwind::AMBER.c400)
